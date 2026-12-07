@@ -11,3 +11,8 @@ sign ca=AxolotlCloudNetworkRB5009UGCA WwwSsl
 # Enable SSL
 /ip service set www-ssl certificate=WwwSsl
 /ip service enable www-ssl
+
+# Mount the container USB stick by its filesystem label so the path doesn't depend on its USB slot.
+# A new stick needs formatting first: /disk format-drive usb1 file-system=ext4 label=containers
+/disk settings set default-mount-point-template="[fs-label]"
+/disk set [find where fs-label="containers"] mount-point-template="[fs-label]"

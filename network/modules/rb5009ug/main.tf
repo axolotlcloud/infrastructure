@@ -422,9 +422,15 @@ resource "routeros_routing_bgp_connection" "axolotl-2" {
   }
 }
 
+# Mount disks by filesystem label: the USB stick's slot (usb1, usb2, ...) can change across power
+# cycles, but its partition is labeled "containers".
+resource "routeros_disk_settings" "set" {
+  default_mount_point_template = "[fs-label]"
+}
+
 resource "routeros_container_config" "config" {
   registry_url = "https://registry-1.docker.io"
-  tmpdir       = "usb1-part1/tmp"
+  tmpdir       = "containers/tmp"
 }
 
 resource "routeros_interface_veth" "cloudflared" {
@@ -445,20 +451,30 @@ resource "routeros_container_envs" "cloudflared-token" {
 }
 
 resource "routeros_container" "cloudflared" {
-  remote_image  = "cloudflare/cloudflared:2026.10.0-arm64"
+  remote_image  = "cloudflare/cloudflared:2026.12.0-arm64"
   interface     = routeros_interface_veth.cloudflared.name
   envlist       = routeros_container_envs.cloudflared-token.name
   cmd           = "tunnel run"
-  root_dir      = "usb1-part1/cloudflared"
+  root_dir      = "containers/cloudflared"
   hostname      = "cloudflared"
   dns           = "172.31.255.1"
   logging       = true
   start_on_boot = true
+  running       = true
 
   depends_on = [
     routeros_container_config.config,
     routeros_ip_address.cloudflared,
   ]
+}
+
+# RouterOS doesn't restart a stopped container. cloudflared exits if it can't reach Cloudflare
+# at boot (e.g. WAN still coming up after a power outage), so start it whenever it isn't running.
+resource "routeros_system_scheduler" "cloudflared-watchdog" {
+  name       = "cloudflared-watchdog"
+  start_time = "startup"
+  interval   = "1m"
+  on_event   = ":do { /container start [find where interface=\"${routeros_interface_veth.cloudflared.name}\"] } on-error={}"
 }
 
 resource "routeros_ip_cloud" "set" {
