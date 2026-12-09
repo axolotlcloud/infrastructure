@@ -18,7 +18,7 @@
     };
 
     homeManager =
-      { pkgs, ... }:
+      { lib, pkgs, ... }:
       {
         programs.zsh = {
           enable = true;
@@ -76,6 +76,47 @@
             push.autoSetupRemote = true;
           };
         };
+
+        home.file = {
+          # ~/chat is where general conversations start, away from any repo.
+          # AGENTS.md is read by codex, opencode, and pi; Claude Code reads
+          # CLAUDE.md, which imports it.
+          "chat/AGENTS.md".text = ''
+            # Chats
+
+            This directory is for general conversations, not a project.
+
+            - If you create files, put them in a new folder here named with today's date and the topic, like `2026-12-09-talos-kms/`.
+            - Don't change repositories under `~/code` or use GitHub unless asked to.
+          '';
+          "chat/CLAUDE.md".text = ''
+            @AGENTS.md
+          '';
+        }
+        # What every agent should know about this machine, wherever it runs.
+        # The same text goes where each agent looks for user-wide instructions.
+        //
+          lib.genAttrs
+            [
+              ".claude/CLAUDE.md"
+              ".codex/AGENTS.md"
+              ".config/opencode/AGENTS.md"
+              ".pi/agent/AGENTS.md"
+            ]
+            (_: {
+              text = ''
+                # Devbox
+
+                You're on the devbox, a NixOS VM on the Axolotl Cloud Kubernetes Cluster.
+
+                - Repositories live in `~/code/<owner>/<repo>`. When several agents work in one repository, each uses its own git worktree.
+                - You commit as the axolotl-agent bot. Push a branch and open a pull request instead of pushing to the default branch.
+                - All of Axolotl Cloud is declared in the axolotlcloud/infrastructure repository: networking (`network/`), Talos (`talos/`), Kubernetes (`kubernetes/`), and this VM (`nixos/`).
+                - There's no sudo. This VM's packages and services come from that repository's `nixos/`, so propose changes there as a pull request.
+                - `/tmp` is a local SSD, wiped when the VM restarts. `/` and `/home` are hard drives over the network.
+                - kubectl uses a read-only account.
+              '';
+            });
 
         home.packages = with pkgs; [
           curl
