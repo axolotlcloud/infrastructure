@@ -131,6 +131,7 @@
           nodejs
           prek # pre-commit hooks
           ripgrep
+          uv # the docs build: uvx zensical build
           yq
 
           # Nix
