@@ -1,0 +1,4 @@
+# Keys the Herdr apps on the iPhone and iPad generated. They log in as dennis
+# only; root stays limited to the YubiKeys in authorized_keys.
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBRAjeD80csmREWjUU9+SsVPj6Q0KMVbNJvNxd9D5//p herdr-iphone
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFNlfi7iunjJoUFwCr4HktMDxjp+SG0KtSNRqMhN+A6m herdr-ipad

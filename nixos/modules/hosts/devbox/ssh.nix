@@ -33,6 +33,9 @@
           path = "/home/.ssh-host-keys/ssh_host_rsa_key";
         }
       ];
+      # Only the keys in this flake log in: an agent can't add its own to
+      # ~/.ssh/authorized_keys.
+      authorizedKeysInHomedir = false;
     };
     systemd.services.sshd-keygen.unitConfig.RequiresMountsFor = [ "/home" ];
     systemd.services.sshd.unitConfig.RequiresMountsFor = [ "/home" ];

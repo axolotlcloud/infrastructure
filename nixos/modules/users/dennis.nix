@@ -11,7 +11,10 @@
     user = {
       # Keeps herdr-core running after the last SSH session closes.
       linger = true;
-      openssh.authorizedKeys.keyFiles = [ ../../resources/authorized_keys ];
+      openssh.authorizedKeys.keyFiles = [
+        ../../resources/authorized_keys
+        ../../resources/authorized_keys_mobile
+      ];
     };
 
     homeManager =
