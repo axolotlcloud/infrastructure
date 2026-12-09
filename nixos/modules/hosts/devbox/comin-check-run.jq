@@ -3,14 +3,25 @@
 # Check runs are public, so they hold no comin error messages.
 
 def time: if . then sub("\\.[0-9]+Z$"; "Z") else null end;
+
+# comin's step states, in GitHub's terms.
+def result:
+  if . == "evaluated" or . == "built" or . == "done" then "`success`"
+  elif . == "failed" then "`failure`"
+  elif . == "evaluating" or . == "building" or . == "running" then "`in progress`"
+  else "`waiting`"
+  end;
+
 def took($from; $to):
   if $from and $to then "\(($to | time | fromdateiso8601) - ($from | time | fromdateiso8601))s" else "" end;
 
 def summary($generation; $deployment):
   "| Step | Result | Time |\n|---|---|---|\n"
-  + "| Evaluate | \($generation.evalStatus) | \(took($generation.evalStartedAt; $generation.evalEndedAt)) |\n"
-  + "| Build | \($generation.buildStatus) | \(took($generation.buildStartedAt; $generation.buildEndedAt)) |\n"
-  + if $deployment then "| Deploy | \($deployment.status) | \(took($deployment.startedAt; $deployment.endedAt)) |\n" else "" end;
+  + "| Evaluate | \($generation.evalStatus | result) | \(took($generation.evalStartedAt; $generation.evalEndedAt)) |\n"
+  + if $generation.evalStatus == "failed" then ""
+    else "| Build | \($generation.buildStatus | result) | \(took($generation.buildStartedAt; $generation.buildEndedAt)) |\n"
+    end
+  + if $deployment then "| Deploy | \($deployment.status | result) | \(took($deployment.startedAt; $deployment.endedAt)) |\n" else "" end;
 
 # A run without a conclusion is in progress.
 def run($generation; $deployment; $title; $conclusion; $completedAt):
