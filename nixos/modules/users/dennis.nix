@@ -114,7 +114,7 @@
                 - All of Axolotl Cloud is declared in the axolotlcloud/infrastructure repository: networking (`network/`), Talos (`talos/`), Kubernetes (`kubernetes/`), and this VM (`nixos/`).
                 - There's no sudo. This VM's packages and services come from that repository's `nixos/`, so propose changes there as a pull request.
                 - `/tmp` is a local SSD, wiped when the VM restarts. `/` and `/home` are hard drives over the network.
-                - kubectl uses a read-only account.
+                - kubectl uses a read-only account that can't read Secrets, so you can seal secrets with `kubeseal` but not unseal them.
               '';
             });
 
