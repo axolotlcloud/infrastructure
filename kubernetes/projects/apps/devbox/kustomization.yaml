@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+- ./ciliumnetworkpolicy.yaml
+- ./github-app.sealedsecret.yaml
+- ./home.persistentvolumeclaim.yaml
+- ./namespace.yaml
+- ./rbac.yaml
+- ./service.yaml
+- ./serviceaccount.yaml
+- ./virtualmachine.yaml

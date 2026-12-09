@@ -1,0 +1,99 @@
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: devbox
+  namespace: devbox
+spec:
+  runStrategy: Always
+  dataVolumeTemplates:
+  # Waits for an upload: `nix run ./nixos#devbox-install` builds the devbox's
+  # disk image from nixos/ and sends it here, so its first boot is already
+  # that config. After that, comin updates the VM in place; the image only
+  # matters again if this disk is recreated.
+  - metadata:
+      name: devbox-root
+    spec:
+      source:
+        upload: {}
+      storage:
+        storageClassName: rook-ceph-block
+        accessModes:
+        - ReadWriteMany
+        volumeMode: Block
+        resources:
+          requests:
+            storage: 100Gi
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: devbox
+        # KubeVirt doesn't support ambient: ztunnel's connections into the
+        # guest never complete (kubevirt/kubevirt#18871).
+        istio.io/dataplane-mode: none
+    spec:
+      evictionStrategy: LiveMigrate
+      domain:
+        cpu:
+          cores: 8
+        memory:
+          # The guest sees 16Gi but the node reserves only the request. Free
+          # page reporting hands freed guest memory back to the host.
+          guest: 16Gi
+        resources:
+          # Sized to a working day's use (a few agents plus a build). Under
+          # node memory pressure the kubelet evicts pods furthest over their
+          # request first, and that eviction kills the VM, it doesn't
+          # live-migrate it.
+          requests:
+            memory: 8Gi
+        devices:
+          disks:
+          - name: root
+            bootOrder: 1
+            disk:
+              bus: virtio
+          - name: home
+            serial: home
+            disk:
+              bus: virtio
+          - name: k8s
+            serial: k8s
+            disk:
+              bus: virtio
+          - name: scratch
+            serial: scratch
+            disk:
+              bus: virtio
+          - name: github
+            serial: github
+            disk:
+              bus: virtio
+          interfaces:
+          - name: default
+            masquerade: {}
+          rng: {}
+      networks:
+      - name: default
+        pod: {}
+      volumes:
+      - name: root
+        dataVolume:
+          name: devbox-root
+      - name: home
+        persistentVolumeClaim:
+          claimName: devbox-home
+      # Not KubeVirt's serviceAccount volume: its token is bound to the
+      # virt-launcher pod and stops working after a migration.
+      - name: k8s
+        secret:
+          secretName: devbox-token
+      # The axolotl-agent GitHub App's private key. Only root in the guest
+      # reads it, to mint the one-hour tokens agents use.
+      - name: github
+        secret:
+          secretName: devbox-github-app
+      # The guest's /tmp, on the node's NVMe rather than Ceph's hard drives.
+      # A sparse file in the pod's ephemeral storage, blank at every start.
+      - name: scratch
+        emptyDisk:
+          capacity: 64Gi

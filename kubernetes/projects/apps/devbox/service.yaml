@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: devbox
+  namespace: devbox
+  annotations:
+    coredns.io/hostname: devbox.axolotl.cloud
+    lbipam.cilium.io/ips: 10.0.11.42
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Cluster
+  selector:
+    vm.kubevirt.io/name: devbox
+  ports:
+  - name: ssh
+    port: 22
+    protocol: TCP

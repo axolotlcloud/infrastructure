@@ -1,0 +1,87 @@
+# Read-only cluster access for the devbox VM. The built-in view role covers
+# core namespaced resources (never Secrets) plus cert-manager, External
+# Secrets and Kyverno; devbox-reader adds cluster-scoped resources and the
+# other CRD groups. Nothing here grants exec, port-forward or Secret access.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: devbox-reader
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - nodes
+  - persistentvolumes
+  verbs: [ "get", "list", "watch" ]
+- apiGroups:
+  - admissionregistration.k8s.io
+  - apiextensions.k8s.io
+  - apiregistration.k8s.io
+  - certificates.k8s.io
+  - coordination.k8s.io
+  - metrics.k8s.io
+  - node.k8s.io
+  - rbac.authorization.k8s.io
+  - scheduling.k8s.io
+  - storage.k8s.io
+  # CRD groups. Crossplane's Entra (azuread.upbound.io) and secrets groups
+  # are left out on purpose.
+  - apiextensions.crossplane.io
+  - argocd-image-updater.argoproj.io
+  - argoproj.io
+  - bitnami.com
+  - cdi.kubevirt.io
+  - ceph.rook.io
+  - cilium.io
+  - clone.kubevirt.io
+  - export.kubevirt.io
+  - extensions.istio.io
+  - gateway.networking.k8s.io
+  - gateway.networking.x-k8s.io
+  - grafana.integreatly.org
+  - groupsnapshot.storage.k8s.io
+  - instancetype.kubevirt.io
+  - kubevirt.io
+  - migrations.kubevirt.io
+  - monitoring.coreos.com
+  - networking.istio.io
+  - objectbucket.io
+  - pkg.crossplane.io
+  - pool.kubevirt.io
+  - postgresql.cnpg.io
+  - redis.redis.opstreelabs.in
+  - reports.kyverno.io
+  - security-profiles-operator.x-k8s.io
+  - security.istio.io
+  - snapshot.kubevirt.io
+  - snapshot.storage.k8s.io
+  - telemetry.istio.io
+  - wgpolicyk8s.io
+  resources: [ "*" ]
+  verbs: [ "get", "list", "watch" ]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: devbox-view
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: view
+subjects:
+- kind: ServiceAccount
+  name: devbox
+  namespace: devbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: devbox-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: devbox-reader
+subjects:
+- kind: ServiceAccount
+  name: devbox
+  namespace: devbox
