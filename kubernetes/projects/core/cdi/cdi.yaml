@@ -9,6 +9,9 @@ spec:
     - WebhookPvcRendering
     # qemu-img writes through the page cache, and the HDD-backed RBD drains it
     # slower than it fills; the 600M default gets the importers OOM-killed.
+    #
+    # CDI fills in its default 750m CPU limit, an exception to the
+    # no-CPU-limits convention.
     podResourceRequirements:
       requests:
         cpu: 100m
