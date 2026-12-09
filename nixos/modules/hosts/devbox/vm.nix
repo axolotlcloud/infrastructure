@@ -2,7 +2,12 @@
 # The VM itself is kubernetes/projects/apps/devbox/virtualmachine.yaml.
 {
   den.aspects.devbox.nixos =
-    { lib, modulesPath, ... }:
+    {
+      config,
+      lib,
+      modulesPath,
+      ...
+    }:
     {
       # qcow2 image, GRUB on /dev/vda, virtio, qemu guest agent, serial console.
       imports = [ "${modulesPath}/virtualisation/kubevirt.nix" ];
@@ -48,6 +53,14 @@
         autoFormat = true;
         autoResize = true;
       };
+      # NixOS creates home directories during activation, before this volume
+      # is mounted over /home, so create them again on the volume itself.
+      systemd.tmpfiles.rules = lib.mapAttrsToList (
+        name: user: "d ${user.home} ${user.homeMode} ${name} ${user.group} -"
+      ) (lib.filterAttrs (_: user: user.isNormalUser) config.users.users);
+      # growpart makes its temporary directory in /tmp, which the scratch disk
+      # can be mounted over while it runs.
+      systemd.services.growpart.environment.TMPDIR = "/run";
       # Discards free space back to Ceph so the RBD volumes stay thin.
       services.fstrim.enable = true;
 
