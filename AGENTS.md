@@ -4,7 +4,7 @@ This repository declares all of Axolotl Cloud. It's public, and merging to `main
 
 - `kubernetes/`: Argo CD apps. `kubernetes/projects/root/bootstrap/applicationset.yaml` turns every directory in `kubernetes/projects/{core,apps}/` into an app, named after the directory, that syncs automatically on merge.
 - `talos/`: patches for the Talos machine configs of the three nodes.
-- `network/`: OpenTofu for the MikroTik router and switch. Dennis runs `tofu apply` himself.
+- `network/`: OpenTofu for the MikroTik router and switch. Only maintainers run `tofu apply`.
 - `nixos/`: the devbox VM's NixOS config. comin deploys it within about a minute of a merge.
 - `ansible/`: the printer's AirPrint bridge.
 - `docs/`: the docs site at docs.axolotl.cloud, built with Zensical.
@@ -13,6 +13,7 @@ This repository declares all of Axolotl Cloud. It's public, and merging to `main
 
 - `talos/secrets.yaml` and `network/terraform.tfvars` are encrypted with git-crypt. Don't read, print, or change them, and don't grep or cat a glob that can match them, such as `talos/*.yaml`.
 - Secrets in Kubernetes are SealedSecrets (`sealedsecret.yaml` or `<name>.sealedsecret.yaml`), sealed with `kubeseal` against the cluster's controller. Never commit a plaintext secret or print a secret's value.
+- Pipe generated values, such as passwords and keys, straight into `kubeseal` without printing them. For credentials from elsewhere, such as API keys or OAuth client secrets, write the manifest and leave the `kubeseal` command for the user to run.
 
 ## Kubernetes conventions
 
