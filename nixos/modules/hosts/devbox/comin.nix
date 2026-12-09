@@ -1,13 +1,13 @@
 # comin pulls this repo's main branch and switches the devbox to
 # nixosConfigurations.devbox, so a push to main deploys it.
-# comin-commit-status reports its progress as a comin/devbox commit status.
+# comin-check-run reports its progress as the "comin / devbox" check run.
 { inputs, ... }:
 {
   den.aspects.devbox.nixos =
     { lib, pkgs, ... }:
     let
-      setCommitStatuses = pkgs.writeShellApplication {
-        name = "comin-commit-status";
+      reportCheckRuns = pkgs.writeShellApplication {
+        name = "comin-check-run";
         runtimeInputs = [
           pkgs.curl
           pkgs.grpcurl
@@ -20,30 +20,44 @@
               /var/lib/comin/grpc.sock "protobuf.Comin/$1"
           }
 
-          # The last status sent for each commit, to skip repeats.
+          github() {
+            local method=$1 path=$2
+            shift 2
+            # A header file keeps the token out of curl's command line.
+            curl --fail --silent --show-error --retry 3 \
+              --header @<(printf 'Authorization: Bearer %s\n' "$(cat /run/github-app/token)") \
+              --header "Accept: application/vnd.github+json" \
+              --request "$method" \
+              "https://api.github.com/repos/axolotlcloud/infrastructure/$path" "$@"
+          }
+
+          # The last run sent for each commit, to skip repeats.
           declare -A sent
 
-          set_status() {
-            local sha=$1 state=$2 description=$3
-            [ "''${sent[$sha]:-}" = "$state $description" ] && return
-            jq -n \
-              --arg state "$state" \
-              --arg description "$description" \
-              '{state: $state, context: "comin/devbox", description: $description}' |
-              # A header file keeps the token out of curl's command line.
-              curl --fail --silent --show-error --retry 3 \
-                --header @<(printf 'Authorization: Bearer %s\n' "$(cat /run/github-app/token)") \
-                --header "Accept: application/vnd.github+json" \
-                --data @- \
-                "https://api.github.com/repos/axolotlcloud/infrastructure/statuses/$sha" \
-                > /dev/null
-            sent[$sha]="$state $description"
+          set_run() {
+            local sha=$1 run=$2 existing
+            [ "''${sent[$sha]:-}" = "$run" ] && return
+            existing=$(
+              github GET "commits/$sha/check-runs?check_name=comin%20%2F%20devbox" |
+                jq -c '.check_runs[0] // empty | {id, status}'
+            )
+            # Update the commit's run, unless it's finished and comin has started
+            # over (a redeploy), which gets a new run.
+            if [ -n "$existing" ] &&
+              { [ "$(jq -r .status <<<"$existing")" != completed ] ||
+                [ "$(jq -r .status <<<"$run")" = completed ]; }; then
+              github PATCH "check-runs/$(jq -r .id <<<"$existing")" --data "$run" > /dev/null
+            else
+              jq -c --arg sha "$sha" '. + {name: "comin / devbox", head_sha: $sha}' <<<"$run" |
+                github POST check-runs --data @- > /dev/null
+            fi
+            sent[$sha]=$run
           }
 
           update() {
-            while IFS=$'\t' read -r sha state description; do
-              set_status "$sha" "$state" "$description" || true
-            done < <(comin GetState | jq -r -f ${./comin-commit-status.jq})
+            while read -r line; do
+              set_run "$(jq -r .sha <<<"$line")" "$(jq -c .run <<<"$line")" || true
+            done < <(comin GetState | jq -c -f ${./comin-check-run.jq})
           }
 
           # Reread comin's state on every event. The stream ends when comin
@@ -70,8 +84,8 @@
         repositorySubdir = "nixos";
       };
 
-      systemd.services.comin-commit-status = {
-        description = "Set GitHub commit statuses for comin's deployments";
+      systemd.services.comin-check-run = {
+        description = "Report comin's progress as GitHub check runs";
         wantedBy = [ "multi-user.target" ];
         wants = [ "network-online.target" ];
         after = [
@@ -79,7 +93,7 @@
           "network-online.target"
         ];
         serviceConfig = {
-          ExecStart = lib.getExe setCommitStatuses;
+          ExecStart = lib.getExe reportCheckRuns;
           Restart = "always";
           RestartSec = 10;
           # Any user can use comin's socket, and the users group can read the token.

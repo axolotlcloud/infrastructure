@@ -1,8 +1,8 @@
 # GitHub as the axolotl-agent GitHub App, not as Dennis: agents' commits,
 # pushes, PRs and issues are the app's, limited to the repos it's installed on
 # (just axolotlcloud/infrastructure) and to its permissions (write on
-# contents, pull requests, issues, and commit statuses; read on the rest,
-# never workflows). comin.nix uses the commit statuses permission.
+# contents, pull requests, issues, and checks; read on the rest, never
+# workflows). comin.nix uses the checks permission.
 # Main's ruleset keeps it to branches and PRs.
 #
 # The app's private key is the devbox-github-app SealedSecret, attached as a
