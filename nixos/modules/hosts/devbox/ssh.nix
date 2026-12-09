@@ -16,7 +16,26 @@
         AllowStreamLocalForwarding = "local";
         X11Forwarding = false;
       };
+      # Kept on the /home volume so rebuilding the root disk doesn't change
+      # the host's identity for every client.
+      hostKeys = [
+        {
+          type = "ed25519";
+          path = "/home/.ssh-host-keys/ssh_host_ed25519_key";
+        }
+        {
+          type = "mldsa44-ed25519";
+          path = "/home/.ssh-host-keys/ssh_host_mldsa44_ed25519_key";
+        }
+        {
+          type = "rsa";
+          bits = 4096;
+          path = "/home/.ssh-host-keys/ssh_host_rsa_key";
+        }
+      ];
     };
+    systemd.services.sshd-keygen.unitConfig.RequiresMountsFor = [ "/home" ];
+    systemd.services.sshd.unitConfig.RequiresMountsFor = [ "/home" ];
 
     # There's no sudo. Root logs in only with the YubiKeys, which are never
     # forwarded into the VM, as a way in when comin can't deploy a fix.
