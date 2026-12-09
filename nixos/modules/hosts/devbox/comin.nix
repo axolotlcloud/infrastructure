@@ -4,8 +4,23 @@
 { inputs, ... }:
 {
   den.aspects.devbox.nixos =
-    { lib, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
+      # comin makes its socket world-writable, and the socket can suspend,
+      # resume, and trigger deployments. It goes in a directory that only root
+      # and the comin group can enter.
+      socket = "/run/comin/grpc.sock";
+      cominConfig =
+        (import "${inputs.comin}/nix/comin-config.nix" { inherit config lib pkgs; }).cominConfig
+        // {
+          grpc.unix_socket_path = socket;
+        };
+
       reportCheckRuns = pkgs.writeShellApplication {
         name = "comin-check-run";
         runtimeInputs = [
@@ -17,7 +32,7 @@
           comin() {
             grpcurl -plaintext -unix \
               -import-path ${inputs.comin}/pkg/protobuf -proto services.proto \
-              /var/lib/comin/grpc.sock "protobuf.Comin/$1"
+              ${socket} "protobuf.Comin/$1"
           }
 
           github() {
@@ -84,6 +99,20 @@
         repositorySubdir = "nixos";
       };
 
+      # The module has no socket option, so this runs comin with its own config
+      # plus the socket path.
+      systemd.services.comin.serviceConfig.ExecStart =
+        lib.mkForce "${lib.getExe config.services.comin.package} run --config ${
+          (pkgs.formats.yaml { }).generate "comin.yaml" cominConfig
+        }";
+
+      users.groups.comin = { };
+      systemd.tmpfiles.rules = [
+        "d /run/comin 0750 root comin -"
+        # comin's CLI only knows the old path.
+        "L+ /var/lib/comin/grpc.sock - - - - ${socket}"
+      ];
+
       systemd.services.comin-check-run = {
         description = "Report comin's progress as GitHub check runs";
         wantedBy = [ "multi-user.target" ];
@@ -96,9 +125,13 @@
           ExecStart = lib.getExe reportCheckRuns;
           Restart = "always";
           RestartSec = 10;
-          # Any user can use comin's socket, and the users group can read the token.
+          # The comin group can use comin's socket, and the users group can read
+          # the token.
           DynamicUser = true;
-          SupplementaryGroups = [ "users" ];
+          SupplementaryGroups = [
+            "comin"
+            "users"
+          ];
         };
       };
     };
