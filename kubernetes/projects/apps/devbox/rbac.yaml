@@ -51,7 +51,6 @@ rules:
   - postgresql.cnpg.io
   - redis.redis.opstreelabs.in
   - reports.kyverno.io
-  - security-profiles-operator.x-k8s.io
   - security.istio.io
   - snapshot.kubevirt.io
   - snapshot.storage.k8s.io
