@@ -111,6 +111,7 @@
 
                 - Repositories live in `~/code/<owner>/<repo>`. When several agents work in one repository, each uses its own git worktree.
                 - You commit as the axolotl-agent bot. Push a branch and open a pull request instead of pushing to the default branch.
+                - Commit messages follow Conventional Commits (`type(scope): subject`), unless the repository's own instructions say otherwise.
                 - All of Axolotl Cloud is declared in the axolotlcloud/infrastructure repository: networking (`network/`), Talos (`talos/`), Kubernetes (`kubernetes/`), and this VM (`nixos/`).
                 - There's no sudo. This VM's packages and services come from that repository's `nixos/`, so propose changes there as a pull request.
                 - `/tmp` is a local SSD, wiped when the VM restarts. `/` and `/home` are hard drives over the network.
