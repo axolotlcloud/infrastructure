@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# CDI 1.65 is the release paired with KubeVirt 1.8.
+#
+# Not in the ambient mesh, like kubevirt (see its kustomization).
+resources:
+- https://github.com/kubevirt/containerized-data-importer/releases/download/v1.65.0/cdi-operator.yaml
+- ./cdi.yaml

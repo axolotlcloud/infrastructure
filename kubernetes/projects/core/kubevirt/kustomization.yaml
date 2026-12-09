@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# KubeVirt 1.8 is the newest release that supports Kubernetes 1.33.
+#
+# Not in the ambient mesh, unlike most namespaces: KubeVirt already encrypts
+# its own traffic, migrations included, and live migrations streaming through
+# ztunnel would be encrypted twice and exposed to the post-reboot mesh
+# black-holes during exactly the drains that need them.
+resources:
+- https://github.com/kubevirt/kubevirt/releases/download/v1.8.4/kubevirt-operator.yaml
+- ./kubevirt.yaml

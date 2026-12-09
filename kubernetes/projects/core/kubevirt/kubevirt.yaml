@@ -1,0 +1,32 @@
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: kubevirt
+  namespace: kubevirt
+spec:
+  certificateRotateStrategy: {}
+  configuration:
+    developerConfiguration:
+      featureGates:
+      - Snapshot
+      - ExpandDisks
+      # Each vCPU requests 100m of host CPU instead of a full core.
+      cpuAllocationRatio: 10
+    # VMs move to another node when theirs is drained.
+    evictionStrategy: LiveMigrate
+    migrations:
+      # Leaves headroom on the 10 GbE links for Ceph.
+      bandwidthPerMigration: 500Mi
+      allowAutoConverge: true
+      # Post-copy needs userfaultfd, which Talos 1.10's kernel doesn't have.
+      allowPostCopy: false
+      parallelMigrationsPerCluster: 2
+      parallelOutboundMigrationsPerNode: 1
+  customizeComponents: {}
+  imagePullPolicy: IfNotPresent
+  monitorAccount: prometheus-k8s
+  monitorNamespace: monitoring
+  workloadUpdateStrategy:
+    # KubeVirt upgrades move running VMs onto the new version instead of restarting them.
+    workloadUpdateMethods:
+    - LiveMigrate
