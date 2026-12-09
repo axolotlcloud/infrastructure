@@ -7,7 +7,6 @@ directives:
   - 'https://raw.githubusercontent.com/opencloud-eu/awesome-apps/'
   - 'https://login.microsoftonline.com/'
   - 'https://update.opencloud.eu/'
-  - 'https://tile.openstreetmap.org/'
   default-src:
   - '''none'''
   font-src:
@@ -22,7 +21,6 @@ directives:
   - 'https://office-collabora.axolotl.cloud/'
   # This is needed for the external-sites web extension when embedding sites
   - 'https://docs.opencloud.eu'
-  - 'https://login.microsoftonline.com/'
   img-src:
   - '''self'''
   - 'data:'
@@ -35,7 +33,6 @@ directives:
   - '''self'''
   media-src:
   - '''self'''
-  - 'blob:'
   object-src:
   - '''self'''
   - 'blob:'
@@ -46,7 +43,3 @@ directives:
   style-src:
   - '''self'''
   - '''unsafe-inline'''
-  - 'blob:'
-  worker-src:
-  - '''self'''
-  - 'blob:'

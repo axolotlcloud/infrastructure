@@ -4,9 +4,6 @@ metadata:
   name: opencloud
   namespace: opencloud
 spec:
-  # Only one server may use the data volume at a time (embedded NATS, search index).
-  strategy:
-    type: Recreate
   selector:
     matchLabels:
       app: opencloud
@@ -20,7 +17,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
       - name: opencloud
-        image: opencloudeu/opencloud:9.1.1
+        image: opencloudeu/opencloud-rolling:6.1.0
         command:
         - /bin/sh
         args:
