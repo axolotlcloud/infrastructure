@@ -7,6 +7,12 @@ spec:
   kubernetesConfig:
     image: quay.io/opstree/redis:v8.2.0
     imagePullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 128Mi
     redisSecret:
       name: redis-secret
       key: password
