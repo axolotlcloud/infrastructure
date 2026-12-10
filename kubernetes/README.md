@@ -9,7 +9,7 @@
 </div>
 
 | Service       | URL                               | Access              |
-|---------------|-----------------------------------|---------------------|
+| ------------- | --------------------------------- | ------------------- |
 | Argo CD       | https://argocd.axolotl.cloud      | Internal            |
 | Audrey Asked  | https://audreyasked.com           | Public              |
 | Axolotl Cloud | https://axolotl.cloud             | Public              |

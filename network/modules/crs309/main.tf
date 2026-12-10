@@ -65,7 +65,7 @@ resource "routeros_ip_address" "mgmt" {
 resource "routeros_interface_bridge_vlan" "mgmt" {
   bridge   = routeros_interface_bridge.bridge1.name
   vlan_ids = [var.vlans.mgmt]
-  tagged   = [
+  tagged = [
     routeros_interface_bridge.bridge1.name,
     routeros_interface_bridge_port.sfp-sfpplus8.interface
   ]
