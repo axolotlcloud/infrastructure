@@ -12,14 +12,14 @@ spec:
   backup:
     retentionPolicy: "14d"
     barmanObjectStore:
-      destinationPath: s3://axolotl-infra-grafana-backups/
+      destinationPath: s3://axolotl-grafana-backups/
       endpointURL: http://rook-ceph-rgw-axolotl-private-object-store.rook-ceph.svc:80
       s3Credentials:
         accessKeyId:
-          name: rook-ceph-object-user-axolotl-private-object-store-axolotl-infra-grafana-backups
+          name: rook-ceph-object-user-axolotl-private-object-store-axolotl-grafana-backups
           key: AccessKey
         secretAccessKey:
-          name: rook-ceph-object-user-axolotl-private-object-store-axolotl-infra-grafana-backups
+          name: rook-ceph-object-user-axolotl-private-object-store-axolotl-grafana-backups
           key: SecretKey
       wal:
         compression: gzip
