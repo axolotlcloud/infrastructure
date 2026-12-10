@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Grants the devbox service account a role from the jita catalog for a limited
 # time. Kyverno's cleanup controller deletes the binding when its TTL expires.
-# Run it with an admin kubeconfig context. See docs/kubernetes/access.md.
+# Run it with an admin kubeconfig context.
 set -euo pipefail
 
 readonly subject=devbox:devbox
