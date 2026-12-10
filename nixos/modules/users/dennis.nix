@@ -115,7 +115,7 @@
                 - There's no sudo. This VM's packages and services come from that repository's `nixos/`, so propose changes there as a pull request.
                 - `/tmp` is a local SSD, wiped when the VM restarts. `/` and `/home` are hard drives over the network.
                 - kubectl uses a read-only account that can't read Secrets, so you can seal secrets with `kubeseal` but not unseal them.
-                - `promql` and `logql` run read-only queries against Prometheus and Loki through the Kubernetes API server proxy.
+                - Prometheus and Loki are reachable read-only through `kubectl get --raw` at `/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/...` and `/api/v1/namespaces/loki/services/http:loki-gateway:http-metrics/proxy/...`.
                 - You run in herdr: the user can watch and take over your terminal from the Herdr app on their desktop, iPhone, and iPad. `hc` controls it; read `hc --skill` before using it.
                 - Hand real units of work to other agents with `hc run --bg`, each in its own worktree. Keep built-in subagents for quick read-only lookups.
                 - Agents you start stay off the user's screen. Tell the user each one's terminal ID, and pass on any permission question it's stuck on. To show one, give it your own `herdr.space` label (from `hc get $HC_TERMINAL_ID`). The Herdr app, with its layouts and mods, runs on the user's desktop, not here.
