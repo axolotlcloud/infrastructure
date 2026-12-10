@@ -1,7 +1,7 @@
 apiVersion: ceph.rook.io/v1
 kind: CephObjectStoreUser
 metadata:
-  name: axolotl-immich-backups
+  name: immich-backups
   namespace: immich
 spec:
   store: axolotl-private-object-store

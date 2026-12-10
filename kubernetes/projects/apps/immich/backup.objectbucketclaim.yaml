@@ -4,7 +4,7 @@ metadata:
   name: immich-backups-bucket
   namespace: immich
 spec:
-  bucketName: axolotl-immich-backups
+  bucketName: immich-backups
   storageClassName: rook-ceph-bucket-private
   additionalConfig:
-    bucketOwner: axolotl-immich-backups
+    bucketOwner: immich-backups

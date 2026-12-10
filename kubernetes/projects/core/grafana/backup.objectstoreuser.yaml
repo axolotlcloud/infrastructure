@@ -1,7 +1,7 @@
 apiVersion: ceph.rook.io/v1
 kind: CephObjectStoreUser
 metadata:
-  name: axolotl-grafana-backups
+  name: grafana-backups
   namespace: grafana
 spec:
   store: axolotl-private-object-store

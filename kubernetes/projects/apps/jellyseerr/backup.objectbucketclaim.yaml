@@ -4,7 +4,7 @@ metadata:
   name: jellyseerr-backups-bucket
   namespace: jellyseerr
 spec:
-  bucketName: axolotl-jellyseerr-backups
+  bucketName: jellyseerr-backups
   storageClassName: rook-ceph-bucket-private
   additionalConfig:
-    bucketOwner: axolotl-jellyseerr-backups
+    bucketOwner: jellyseerr-backups
