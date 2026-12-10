@@ -115,6 +115,7 @@
                 - There's no sudo. This VM's packages and services come from that repository's `nixos/`, so propose changes there as a pull request.
                 - `/tmp` is a local SSD, wiped when the VM restarts. `/` and `/home` are hard drives over the network.
                 - kubectl uses a read-only account that can't read Secrets, so you can seal secrets with `kubeseal` but not unseal them.
+                - For more cluster access, ask through jita, which waits for the user's approval: `jita run <grant> [namespace] <duration> "<reason>" -- <cmd>` for one command, or `jita request` with the same arguments and `jita release <request>` as soon as you're done. The grants are secrets-reader, pod-operator, pod-exec, and namespace-admin in a namespace, and cluster-admin.
                 - Prometheus and Loki are reachable read-only through `kubectl get --raw` at `/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/...` and `/api/v1/namespaces/loki/services/http:loki-gateway:http-metrics/proxy/...`.
                 - You run in herdr: the user can watch and take over your terminal from the Herdr app on their desktop, iPhone, and iPad. `hc` controls it; read `hc --skill` before using it.
                 - Hand real units of work to other agents with `hc run --bg`, each in its own worktree. Keep built-in subagents for quick read-only lookups.
