@@ -25,8 +25,9 @@ This repository declares all of Axolotl Cloud. It's public, and merging to `main
 
 ## Checking other changes
 
-- `nixos/`: `nix fmt`, then `nix build .#nixosConfigurations.devbox.config.system.build.toplevel` from `nixos/`.
-- `network/`: `tofu fmt` and `tofu validate` (after `tofu init -backend=false`).
+- Formatting: run `nix fmt` from `nixos/` after any change. It formats the whole repository with treefmt (nixfmt, yamlfmt, shfmt, `tofu fmt`, and mdformat outside `docs/`), and CI fails pull requests that aren't formatted. Exclusions are in `nixos/modules/treefmt.nix`.
+- `nixos/`: `nix build .#nixosConfigurations.devbox.config.system.build.toplevel` from `nixos/`.
+- `network/`: `tofu validate` (after `tofu init -backend=false`).
 - `docs/`: `uvx zensical build`.
 
 ## Writing
