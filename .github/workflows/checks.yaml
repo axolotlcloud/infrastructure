@@ -24,7 +24,7 @@ jobs:
         run: |
           apps=$(.github/scripts/kubernetes-changed-apps.sh HEAD^1 | tr '\n' ' ')
           echo "apps=$apps" >>"$GITHUB_OUTPUT"
-          if git diff --quiet HEAD^1 HEAD -- nixos/ .github/workflows/checks.yml; then
+          if git diff --quiet HEAD^1 HEAD -- nixos/ .github/workflows/checks.yaml; then
             echo "nixos=false" >>"$GITHUB_OUTPUT"
           else
             echo "nixos=true" >>"$GITHUB_OUTPUT"

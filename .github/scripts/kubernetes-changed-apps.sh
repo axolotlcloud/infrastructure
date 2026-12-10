@@ -11,7 +11,7 @@ mapfile -t apps < <(find kubernetes/projects -mindepth 2 -maxdepth 2 -type d | s
 # Changes to the checks themselves affect every app.
 for path in "${changed[@]}"; do
   case $path in
-    .github/workflows/checks.yml | .github/scripts/kubernetes-*)
+    .github/workflows/checks.yaml | .github/scripts/kubernetes-*)
       printf '%s\n' "${apps[@]}"
       exit 0
       ;;
