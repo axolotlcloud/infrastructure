@@ -28,3 +28,15 @@ spec:
         ports:
         - name: http
           containerPort: 4321
+        # A prerendered page; /about without the slash redirects.
+        readinessProbe:
+          httpGet:
+            path: /about/
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /about/
+            port: http
+          periodSeconds: 10
+          failureThreshold: 6
