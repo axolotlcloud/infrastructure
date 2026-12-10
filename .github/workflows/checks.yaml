@@ -1,0 +1,96 @@
+name: Checks
+on:
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.changes.outputs.apps }}
+      nixos: ${{ steps.changes.outputs.nixos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # The checkout is the PR merged into main, so HEAD^1 is main.
+      - id: changes
+        run: |
+          apps=$(.github/scripts/kubernetes-changed-apps.sh HEAD^1 | tr '\n' ' ')
+          echo "apps=$apps" >>"$GITHUB_OUTPUT"
+          if git diff --quiet HEAD^1 HEAD -- nixos/ .github/workflows/checks.yaml; then
+            echo "nixos=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "nixos=true" >>"$GITHUB_OUTPUT"
+          fi
+          echo "Apps: ${apps:-none}"
+
+  kubernetes:
+    needs: changes
+    if: needs.changes.outputs.apps != ''
+    runs-on: ubuntu-latest
+    env:
+      # Kustomize and Helm match Argo CD v3.0.12 (hack/tool-versions.sh).
+      KUSTOMIZE_VERSION: 5.6.0
+      KUSTOMIZE_SHA256: 54e4031ddc4e7fc59e408da29e7c646e8e57b8088c51b84b3df0864f47b5148f
+      HELM_VERSION: 3.17.1
+      HELM_SHA256: 3b66f3cd28409f29832b1b35b43d9922959a32d795003149707fea84cbcd4469
+      KUBECONFORM_VERSION: 0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+      # The cluster's Kubernetes version. Update it with Talos upgrades.
+      KUBERNETES_VERSION: 1.33.2
+      CRDS_CATALOG_REF: 04af58d740718c4dc719441bf39fb284c784f4a8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSLo kustomize.tar.gz "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          curl -fsSLo kubeconform.tar.gz "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          sha256sum --check --strict <<EOF
+          ${KUSTOMIZE_SHA256}  kustomize.tar.gz
+          ${HELM_SHA256}  helm.tar.gz
+          ${KUBECONFORM_SHA256}  kubeconform.tar.gz
+          EOF
+          tar -xzf kustomize.tar.gz -C "$bin" kustomize
+          tar -xzf helm.tar.gz -C "$bin" --strip-components 1 linux-amd64/helm
+          tar -xzf kubeconform.tar.gz -C "$bin" kubeconform
+          echo "$bin" >>"$GITHUB_PATH"
+      - name: Build and validate apps
+        env:
+          APPS: ${{ needs.changes.outputs.apps }}
+        run: |
+          kustomize version
+          helm version --short
+          kubeconform -v
+          read -ra apps <<<"$APPS"
+          .github/scripts/kubernetes-check-apps.sh "${apps[@]}"
+
+  nixos:
+    needs: changes
+    if: needs.changes.outputs.nixos == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: nixos
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Check the flake
+        run: nix flake check --print-build-logs
+      - name: Build the devbox
+        run: nix build --print-build-logs --no-link .#nixosConfigurations.devbox.config.system.build.toplevel
