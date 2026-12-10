@@ -10,7 +10,7 @@ OPTIONS=$(yq --no-colors --exit-status '
       and .kind == "JsonnetGenerator"
     )
   | .spec' <&0)
-  
+
 export OPTIONS
 
 PROJECT_DIR=$(yq --null-input '(env(OPTIONS) | .projectDir)')

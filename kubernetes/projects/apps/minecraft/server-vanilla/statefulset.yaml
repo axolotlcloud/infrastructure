@@ -28,7 +28,7 @@ spec:
       - name: minecraft-init
         image: busybox:1.37.0
         imagePullPolicy: IfNotPresent
-        command: [ "sh" ]
+        command: ["sh"]
         args:
         - -c
         - cp /spigot.yml /data/spigot.yml
@@ -38,7 +38,7 @@ spec:
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
-            drop: [ "ALL" ]
+            drop: ["ALL"]
           runAsNonRoot: true
           runAsUser: 1000
           runAsGroup: 1000
@@ -60,12 +60,12 @@ spec:
             name: minecraft-vanilla-config
         livenessProbe:
           exec:
-            command: [ mc-health ]
+            command: [mc-health]
           initialDelaySeconds: 120
           periodSeconds: 60
         readinessProbe:
           exec:
-            command: [ mc-health ]
+            command: [mc-health]
           initialDelaySeconds: 20
           periodSeconds: 10
           failureThreshold: 12
@@ -82,7 +82,7 @@ spec:
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
-            drop: [ "ALL" ]
+            drop: ["ALL"]
           runAsNonRoot: true
           runAsUser: 1000
           runAsGroup: 1000
