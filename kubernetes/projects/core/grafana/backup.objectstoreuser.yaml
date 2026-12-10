@@ -1,0 +1,11 @@
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStoreUser
+metadata:
+  name: grafana-backups
+  namespace: grafana
+spec:
+  store: axolotl-private-object-store
+  clusterNamespace: rook-ceph
+  displayName: Axolotl Infrastructure - Grafana Backups
+  quotas:
+    maxBuckets: 1

@@ -1,0 +1,11 @@
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStoreUser
+metadata:
+  name: audreyasked-backups
+  namespace: audreyasked
+spec:
+  store: axolotl-private-object-store
+  clusterNamespace: rook-ceph
+  displayName: Audrey Asked - Backups
+  quotas:
+    maxBuckets: 1

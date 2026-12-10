@@ -16,3 +16,19 @@ spec:
   postgresql:
     shared_preload_libraries:
     - vchord.so
+  backup:
+    retentionPolicy: "14d"
+    barmanObjectStore:
+      destinationPath: s3://immich-backups/
+      endpointURL: http://rook-ceph-rgw-axolotl-private-object-store.rook-ceph.svc:80
+      s3Credentials:
+        accessKeyId:
+          name: rook-ceph-object-user-axolotl-private-object-store-immich-backups
+          key: AccessKey
+        secretAccessKey:
+          name: rook-ceph-object-user-axolotl-private-object-store-immich-backups
+          key: SecretKey
+      wal:
+        compression: gzip
+      data:
+        compression: gzip

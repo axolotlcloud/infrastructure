@@ -3,10 +3,13 @@ kind: Kustomization
 
 namespace: immich
 resources:
+- ./backup.objectbucketclaim.yaml
+- ./backup.objectstoreuser.yaml
 - ./entra
 - ./externalsecret.yaml
 - ./httproute.yaml
 - ./namespace.yaml
+- ./postgres.scheduledbackup.yaml
 - ./postgres.yaml
 - ./pvc.yaml
 - ./redis.yaml

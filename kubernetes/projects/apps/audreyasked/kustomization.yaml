@@ -1,10 +1,13 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+- ./backup.objectbucketclaim.yaml
+- ./backup.objectstoreuser.yaml
 - ./configmap.yaml
 - ./deployment.yaml
 - ./httproute.yaml
 - ./namespace.yaml
+- ./postgres.scheduledbackup.yaml
 - ./postgres.yaml
 - ./sealedsecret.yaml
 - ./service.yaml
