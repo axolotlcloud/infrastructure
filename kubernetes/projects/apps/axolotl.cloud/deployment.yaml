@@ -17,8 +17,26 @@ spec:
       - name: axolotl-cloud
         image: nginx:latest
         imagePullPolicy: IfNotPresent
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 128Mi
         ports:
-        - containerPort: 80
+        - name: http
+          containerPort: 80
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 10
+          failureThreshold: 6
         volumeMounts:
         - name: axolotl-cloud-src
           mountPath: /usr/share/nginx/html/
