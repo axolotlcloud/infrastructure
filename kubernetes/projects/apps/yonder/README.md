@@ -4,14 +4,14 @@
 
 ## What's deployed
 
-| Component | What | Notes |
-|---|---|---|
-| `web/` | Deployment `web` (`ghcr.io/yonder-sh/yonder`) | initContainers run the migrations and set up the media bucket. `GET /api/health` |
-| `collab/` | Deployment `collab` (`ghcr.io/yonder-sh/yonder-collab`) | Realtime server (Hocuspocus), served at `/collab` |
-| `worker/` | Deployment `worker` (same image as collab) | Background jobs (thumbnails, video posters, PDFs) |
-| Postgres | CNPG `postgres` | Nightly base backups + WAL archiving to `yonder-backups` |
-| Redis | OT `redis` | Password in `redis-secret` |
-| Media | Bucket `yonder-media` on the public store | Private objects, reached with presigned URLs via `https://s3.axolotl.cloud` |
+| Component | What                                                    | Notes                                                                            |
+| --------- | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `web/`    | Deployment `web` (`ghcr.io/yonder-sh/yonder`)           | initContainers run the migrations and set up the media bucket. `GET /api/health` |
+| `collab/` | Deployment `collab` (`ghcr.io/yonder-sh/yonder-collab`) | Realtime server (Hocuspocus), served at `/collab`                                |
+| `worker/` | Deployment `worker` (same image as collab)              | Background jobs (thumbnails, video posters, PDFs)                                |
+| Postgres  | CNPG `postgres`                                         | Nightly base backups + WAL archiving to `yonder-backups`                         |
+| Redis     | OT `redis`                                              | Password in `redis-secret`                                                       |
+| Media     | Bucket `yonder-media` on the public store               | Private objects, reached with presigned URLs via `https://s3.axolotl.cloud`      |
 
 `https://yonder.sh/collab` goes to `collab` and everything else to `web`. The gateway's `yonder-sh` listeners live in `core/istio`.
 
