@@ -1,0 +1,22 @@
+# Lets Kyverno's cleanup controller delete jita's bindings when their
+# cleanup.kyverno.io/ttl label expires. The label aggregates this role into
+# kyverno:cleanup-controller, and the controller starts watching a resource
+# within a minute of having list, watch, and delete on it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:cleanup-controller:jita
+  labels:
+    app.kubernetes.io/part-of: jita
+    rbac.kyverno.io/aggregate-to-cleanup-controller: "true"
+rules:
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - rolebindings
+  - clusterrolebindings
+  verbs:
+  - get
+  - list
+  - watch
+  - delete
