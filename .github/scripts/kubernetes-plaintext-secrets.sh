@@ -18,7 +18,7 @@ query='select(tag == "!!map" and .kind == "Secret" and
   ((.data // {} | length) > 0 or (.stringData // {} | length) > 0))
   | filename + " " + (.metadata.namespace // "") + "/" + (.metadata.name // "")'
 
-found=$(yq eval-all --no-doc "$query" "$@")
+found=$(yq eval --no-doc "$query" "$@")
 
 status=0
 while read -r file secret; do
