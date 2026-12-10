@@ -552,10 +552,12 @@ controller:
   volumes:
     # -- Extra volumes to add to the Grafana Alloy pod.
     extra:
+    # Leave hostPath.type unset so Talos's containerized kubelet skips its
+    # mount-namespace stat check and containerd binds the host directory
+    # directly, matching kube-apiserver's own audit volume.
     - name: kube-apiserver-audit
       hostPath:
         path: /var/log/audit/kube
-        type: Directory
     - name: data
       hostPath:
         path: /var/lib/alloy
