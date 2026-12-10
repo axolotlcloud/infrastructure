@@ -16,12 +16,25 @@ spec:
       - name: audreyasked
         image: ghcr.io/den4200/audreyasked
         imagePullPolicy: Always
+        resources:
+          requests:
+            cpu: 100m
+            memory: 512Mi
+          limits:
+            memory: 512Mi
         env:
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
               name: postgres-app
               key: uri
+        # Every start runs prisma migrate deploy before the server listens.
+        startupProbe:
+          failureThreshold: 24
+          httpGet:
+            path: /
+            port: 3000
+          periodSeconds: 5
         readinessProbe:
           failureThreshold: 8
           httpGet:
