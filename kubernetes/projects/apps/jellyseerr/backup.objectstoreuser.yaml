@@ -1,0 +1,11 @@
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStoreUser
+metadata:
+  name: axolotl-jellyseerr-backups
+  namespace: jellyseerr
+spec:
+  store: axolotl-private-object-store
+  clusterNamespace: rook-ceph
+  displayName: Axolotl Cloud - Jellyseerr Backups
+  quotas:
+    maxBuckets: 1
