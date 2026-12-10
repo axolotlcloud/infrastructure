@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# Grants the devbox service account a role from the jita catalog for a limited
+# time. Kyverno's cleanup controller deletes the binding when its TTL expires.
+# Run it with an admin kubeconfig context. See docs/kubernetes/access.md.
+set -euo pipefail
+
+readonly subject=devbox:devbox
+readonly forbidden_namespaces=" jita kyverno kube-system "
+readonly selector=app.kubernetes.io/managed-by=jita
+
+usage() {
+  cat <<'EOF'
+Usage:
+  grant [--dry-run] <role> <namespace> [duration] "<reason>"
+  grant [--dry-run] cluster-admin [duration] "<reason>"
+  grant ls
+  grant revoke <binding>
+
+Roles (default and maximum duration):
+  secrets-reader    namespace  30m  2h
+  pod-operator      namespace  30m  4h
+  pod-exec          namespace  30m  2h
+  namespace-admin   namespace  1h   4h
+  cluster-admin     cluster    15m  1h
+
+Durations are whole minutes or hours, such as 45m or 2h. Roles can't be granted
+in the jita, kyverno, or kube-system namespaces.
+EOF
+}
+
+die() {
+  echo "grant: $*" >&2
+  exit 1
+}
+
+# The catalog moves to the cluster's Catalog object in phase 3.
+# Prints "<ClusterRole> <scope> <default> <maximum>" for a role.
+catalog() {
+  case $1 in
+    secrets-reader) echo "jita-secrets-reader namespace 30m 2h" ;;
+    pod-operator) echo "jita-pod-operator namespace 30m 4h" ;;
+    pod-exec) echo "jita-pod-exec namespace 30m 2h" ;;
+    namespace-admin) echo "admin namespace 1h 4h" ;;
+    cluster-admin) echo "cluster-admin cluster 15m 1h" ;;
+    *) return 1 ;;
+  esac
+}
+
+# Prints a duration such as 45m or 2h in seconds.
+seconds() {
+  local re='^([1-9][0-9]{0,3})([mh])$'
+  [[ $1 =~ $re ]] || return 1
+  if [[ ${BASH_REMATCH[2]} == h ]]; then
+    echo $((BASH_REMATCH[1] * 3600))
+  else
+    echo $((BASH_REMATCH[1] * 60))
+  fi
+}
+
+# Prints an RFC 3339 UTC timestamp in seconds since the epoch, with GNU or BSD date.
+epoch() {
+  date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s
+}
+
+human() {
+  local s=$1
+  if ((s >= 3600)); then
+    printf '%dh%02dm' $((s / 3600)) $((s % 3600 / 60))
+  else
+    printf '%dm%02ds' $((s / 60)) $((s % 60))
+  fi
+}
+
+context() {
+  echo "Using kubeconfig context $(kubectl config current-context)." >&2
+}
+
+# Prints the binding manifest. The namespace is empty for a ClusterRoleBinding.
+manifest() {
+  local name=$1 role=$2 cluster_role=$3 namespace=$4 duration=$5 reason=$6
+  if [[ -n $namespace ]]; then
+    kubectl create rolebinding "$name" --namespace "$namespace" \
+      --clusterrole "$cluster_role" --serviceaccount "$subject" \
+      --dry-run=client -o yaml
+  else
+    kubectl create clusterrolebinding "$name" \
+      --clusterrole "$cluster_role" --serviceaccount "$subject" \
+      --dry-run=client -o yaml
+  fi |
+    kubectl label --local -f - -o yaml \
+      "$selector" \
+      "jita.axolotl.cloud/role=$role" \
+      "cleanup.kyverno.io/ttl=$duration" |
+    kubectl annotate --local -f - -o yaml \
+      "jita.axolotl.cloud/reason=$reason"
+}
+
+grant() {
+  local dry_run=false
+  if [[ ${1-} == --dry-run ]]; then
+    dry_run=true
+    shift
+  fi
+  (($# >= 2)) || {
+    usage >&2
+    exit 1
+  }
+
+  local role=$1 entry
+  shift
+  entry=$(catalog "$role") || die "unknown role '$role'; see 'grant --help'"
+  local cluster_role scope default maximum
+  read -r cluster_role scope default maximum <<<"$entry"
+
+  local namespace="" duration=$default reason
+  if [[ $scope == cluster ]]; then
+    case $# in
+      1) reason=$1 ;;
+      2)
+        # The first argument is a duration or an ignored namespace.
+        if seconds "$1" >/dev/null; then
+          duration=$1
+        else
+          echo "Ignoring namespace '$1' for cluster-admin." >&2
+        fi
+        reason=$2
+        ;;
+      3)
+        echo "Ignoring namespace '$1' for cluster-admin." >&2
+        duration=$2 reason=$3
+        ;;
+      *) die "too many arguments" ;;
+    esac
+  else
+    case $# in
+      2) namespace=$1 reason=$2 ;;
+      3) namespace=$1 duration=$2 reason=$3 ;;
+      *) die "$role needs a namespace and a reason" ;;
+    esac
+    local ns_re='^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'
+    [[ $namespace =~ $ns_re ]] || die "invalid namespace '$namespace'"
+    [[ $forbidden_namespaces != *" $namespace "* ]] ||
+      die "roles can't be granted in the $namespace namespace"
+  fi
+
+  local requested limit
+  requested=$(seconds "$duration") || die "invalid duration '$duration'; use minutes or hours, such as 45m or 2h"
+  limit=$(seconds "$maximum")
+  ((requested <= limit)) || die "$role allows at most $maximum"
+
+  [[ $reason == *[![:space:]]* ]] || die "a reason is required"
+  [[ $reason != *$'\n'* ]] || die "the reason must be a single line"
+
+  local name
+  name="jita-$role-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+
+  if $dry_run; then
+    manifest "$name" "$role" "$cluster_role" "$namespace" "$duration" "$reason"
+    return
+  fi
+
+  context
+  if [[ -n $namespace ]]; then
+    kubectl get namespace "$namespace" -o name >/dev/null
+  fi
+  manifest "$name" "$role" "$cluster_role" "$namespace" "$duration" "$reason" |
+    kubectl create -f -
+  echo "Granted $role${namespace:+ in $namespace} for $duration as $name."
+}
+
+list() {
+  context
+  local now rows
+  now=$(date -u +%s)
+  # Fields are separated by "|"; the reason comes last, so it may contain one.
+  rows=$(kubectl get rolebindings,clusterrolebindings --all-namespaces \
+    --selector "$selector" -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.namespace}|{.metadata.labels.jita\.axolotl\.cloud/role}|{.metadata.labels.cleanup\.kyverno\.io/ttl}|{.metadata.creationTimestamp}|{.metadata.annotations.jita\.axolotl\.cloud/reason}{"\n"}{end}')
+  if [[ -z $rows ]]; then
+    echo "No active jita bindings."
+    return
+  fi
+
+  local format='%-34s %-16s %-16s %-5s %-10s %s\n'
+  # shellcheck disable=SC2059
+  printf "$format" NAME NAMESPACE ROLE TTL REMAINING REASON
+  local name namespace role ttl created reason ttl_s remaining
+  while IFS='|' read -r name namespace role ttl created reason; do
+    if ttl_s=$(seconds "$ttl"); then
+      remaining=$(($(epoch "$created") + ttl_s - now))
+      if ((remaining > 0)); then
+        remaining=$(human "$remaining")
+      else
+        remaining=expired
+      fi
+    else
+      remaining=unknown
+    fi
+    # shellcheck disable=SC2059
+    printf "$format" "$name" "${namespace:-(cluster)}" "$role" "$ttl" "$remaining" "$reason"
+  done <<<"$rows"
+}
+
+revoke() {
+  (($# == 1)) || die "usage: grant revoke <binding>"
+  local name=$1 matches
+  [[ $name == jita-* ]] || die "'$name' isn't a jita binding"
+  context
+  matches=$(kubectl get rolebindings,clusterrolebindings --all-namespaces \
+    --selector "$selector" --field-selector "metadata.name=$name" \
+    -o jsonpath='{range .items[*]}{.kind} {.metadata.namespace}{"\n"}{end}')
+  [[ -n $matches ]] || die "no active jita binding named $name"
+  (($(wc -l <<<"$matches") == 1)) || die "more than one binding is named $name"
+
+  local kind namespace
+  read -r kind namespace <<<"$matches"
+  if [[ $kind == RoleBinding ]]; then
+    kubectl delete rolebinding "$name" --namespace "$namespace"
+  else
+    kubectl delete clusterrolebinding "$name"
+  fi
+}
+
+case ${1-} in
+  ls) list ;;
+  revoke)
+    shift
+    revoke "$@"
+    ;;
+  "" | -h | --help) usage ;;
+  *) grant "$@" ;;
+esac
