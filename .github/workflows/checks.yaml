@@ -94,3 +94,19 @@ jobs:
         run: nix flake check --print-build-logs
       - name: Build the devbox
         run: nix build --print-build-logs --no-link .#nixosConfigurations.devbox.config.system.build.toplevel
+
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: nixos
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # The treefmt check formats a copy of the whole repository and fails
+      # with a diff if anything changes. Run `nix fmt` from nixos/ to fix it.
+      - name: Check formatting
+        run: nix build --print-build-logs --no-link .#checks.x86_64-linux.treefmt
