@@ -4,9 +4,12 @@ kind: Kustomization
 resources:
 - ./dashboards
 - ./entra
+- ./backup.objectbucketclaim.yaml
+- ./backup.objectstoreuser.yaml
 - ./discord.grafanacontactpoint.yaml
 - ./discord.grafananotificationtemplate.yaml
 - ./discord.sealedsecret.yaml
 - ./grafana.yaml
 - ./httproute.yaml
+- ./postgres.scheduledbackup.yaml
 - ./postgres.yaml
