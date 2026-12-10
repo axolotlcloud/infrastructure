@@ -4,7 +4,7 @@ metadata:
   name: grafana-backups-bucket
   namespace: grafana
 spec:
-  bucketName: axolotl-infra-grafana-backups
+  bucketName: axolotl-grafana-backups
   storageClassName: rook-ceph-bucket-private
   additionalConfig:
-    bucketOwner: axolotl-infra-grafana-backups
+    bucketOwner: axolotl-grafana-backups
