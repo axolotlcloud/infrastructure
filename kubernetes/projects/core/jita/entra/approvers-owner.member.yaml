@@ -1,0 +1,11 @@
+apiVersion: groups.azuread.upbound.io/v1beta1
+kind: Member
+metadata:
+  name: jita-approvers-owner
+spec:
+  forProvider:
+    groupObjectIdRef:
+      name: jita-approvers
+    memberObjectId: bc024785-2433-48fa-ab23-d6211ddcf431 # the cluster owner
+  providerConfigRef:
+    name: default

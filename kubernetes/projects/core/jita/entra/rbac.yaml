@@ -82,3 +82,65 @@ roleRef:
   kind: Role
   name: kyverno:jita-web-configmap-reader
   apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:jita-accesscatalog-writer
+rules:
+- apiGroups:
+  - groups.azuread.upbound.io
+  resources:
+  - groups
+  verbs:
+  - list
+  - get
+- apiGroups:
+  - jita.axolotl.cloud
+  resources:
+  - accesscatalogs
+  verbs:
+  - list
+  - get
+  - create
+  - update
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kyverno:jita-accesscatalog-writer
+subjects:
+- kind: ServiceAccount
+  name: kyverno-background-controller
+  namespace: kyverno
+roleRef:
+  kind: ClusterRole
+  name: kyverno:jita-accesscatalog-writer
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:jita-accesscatalog-reader
+rules:
+- apiGroups:
+  - jita.axolotl.cloud
+  resources:
+  - accesscatalogs
+  verbs:
+  - list
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kyverno:jita-accesscatalog-reader
+subjects:
+- kind: ServiceAccount
+  name: kyverno-admission-controller
+  namespace: kyverno
+roleRef:
+  kind: ClusterRole
+  name: kyverno:jita-accesscatalog-reader
+  apiGroup: rbac.authorization.k8s.io

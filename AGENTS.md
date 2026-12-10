@@ -21,7 +21,7 @@ This repository declares all of Axolotl Cloud. It's public, and merging to `main
 - A new app gets a `namespace.yaml` named after the app and labeled `istio.io/dataplane-mode: ambient`. KubeVirt and CDI are deliberately outside the mesh.
 - Routes are HTTPRoutes on the `axolotl` gateway (public, through Cloudflare) or `axolotl-internal` (LAN and Cloudflare One). The service table in `kubernetes/README.md` lists every hostname.
 - Containers set no CPU limit, and their memory request equals their memory limit.
-- kubectl on the devbox is read-only. For more access, request a grant with `jita request` or `jita run`, which the user approves, and release it when you're done. The grants are defined in `kubernetes/projects/core/jita/accesscatalog.yaml`.
+- kubectl on the devbox is read-only. For more access, request a grant with `jita request` or `jita run`, which the user approves, and release it when you're done. The grants are defined in `kubernetes/projects/core/jita/accesscatalog.clusterpolicy.yaml`.
 - The `kubernetes-apps` hook builds the apps a change affects with `kustomize build --enable-helm --load-restrictor LoadRestrictionsNone`, the options Argo CD uses, with the Kustomize and Helm versions Argo CD ships, and validates them with kubeconform.
 
 ## Checking changes

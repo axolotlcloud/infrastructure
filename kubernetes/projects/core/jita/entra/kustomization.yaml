@@ -3,6 +3,8 @@ kind: Kustomization
 
 resources:
 - ./application.yaml
+- ./approvers-owner.member.yaml
+- ./approvers.group.yaml
 - ./clusterpolicy.yaml
 - ./password.yaml
 - ./principal.yaml

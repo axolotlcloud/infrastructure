@@ -1,0 +1,10 @@
+apiVersion: groups.azuread.upbound.io/v1beta2
+kind: Group
+metadata:
+  name: jita-approvers
+spec:
+  forProvider:
+    displayName: Axolotl Cloud - jita - Approvers
+    securityEnabled: true
+  providerConfigRef:
+    name: default

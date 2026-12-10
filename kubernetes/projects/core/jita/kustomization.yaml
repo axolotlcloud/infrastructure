@@ -6,6 +6,7 @@ kind: Kustomization
 resources:
 - https://github.com/axolotlcloud/jita/config?ref=642cb72c1d0880a2353402bb09244c2047cda044
 - https://github.com/axolotlcloud/jita/config/web?ref=642cb72c1d0880a2353402bb09244c2047cda044
+- ./accesscatalog.clusterpolicy.yaml
 - ./entra
 - ./httproute.yaml
 - ./kyverno-cleanup.yaml
@@ -18,8 +19,13 @@ images:
   newTag: sha-642cb72
 
 patches:
-# Our catalog replaces jita's sample.
-- path: ./accesscatalog.yaml
+# accesscatalog.clusterpolicy.yaml generates our catalog instead.
+- patch: |
+    $patch: delete
+    apiVersion: jita.axolotl.cloud/v1alpha1
+    kind: AccessCatalog
+    metadata:
+      name: default
 # Our grant roles replace the rules of jita's sample roles.
 - path: ./clusterroles.yaml
 - target:

@@ -1,0 +1,109 @@
+# Generates the default AccessCatalog: the grants the devbox can request, and
+# the approvers, who approve them at https://jita.axolotl.cloud. Approvers are
+# the members of the jita-approvers Entra group, whose object ID only exists
+# once Crossplane has created it. Until then, there's no catalog and jita
+# denies every request.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: jita-accesscatalog
+  annotations:
+    # After jita's CRDs.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  rules:
+  - name: generate-accesscatalog
+    match:
+      any:
+      - resources:
+          kinds:
+          - groups.azuread.upbound.io/v1beta2/Group
+          names:
+          - jita-approvers
+    generate:
+      generateExisting: true
+      synchronize: true
+      apiVersion: jita.axolotl.cloud/v1alpha1
+      kind: AccessCatalog
+      name: default
+      data:
+        spec:
+          subjects:
+          - namespace: devbox
+            name: devbox
+          approvers:
+          - oidc:
+              issuer: https://login.microsoftonline.com/ecf32f86-3c92-49c6-8326-ce16b6789462/v2.0
+              group: "{{ request.object.status.atProvider.objectId }}"
+          grants:
+          - name: secrets-reader
+            provider: kubernetes
+            defaultDuration: 30m
+            maxDuration: 2h
+            scope: Namespace
+            target:
+              # Namespaces that hold subjects, jita itself, or credentials
+              # that reach beyond their own namespace.
+              forbidden: &forbidden
+              - alloy
+              - argocd
+              - cdi
+              - cert-manager
+              - cilium-secrets
+              - cnpg-system
+              - crossplane-system
+              - devbox
+              - external-secrets
+              - grafana
+              - istio-ingress
+              - istio-system
+              - jita
+              - jita-system
+              - kube-node-lease
+              - kube-public
+              - kube-system
+              - kubelet-serving-cert-approver
+              - kubevirt
+              - kyverno
+              - loki
+              - monitoring
+              - redis-operator
+              - rook-ceph
+            config:
+              clusterRole: jita-secrets-reader
+          - name: pod-operator
+            provider: kubernetes
+            defaultDuration: 30m
+            maxDuration: 4h
+            scope: Namespace
+            target:
+              forbidden: *forbidden
+            config:
+              clusterRole: jita-pod-operator
+          - name: pod-exec
+            provider: kubernetes
+            defaultDuration: 30m
+            maxDuration: 2h
+            scope: Namespace
+            target:
+              forbidden: *forbidden
+            config:
+              clusterRole: jita-pod-exec
+          - name: namespace-admin
+            provider: kubernetes
+            defaultDuration: 1h
+            maxDuration: 4h
+            scope: Namespace
+            target:
+              forbidden: *forbidden
+            requireRecentAuth: true
+            config:
+              clusterRole: admin
+          - name: cluster-admin
+            provider: kubernetes
+            defaultDuration: 15m
+            maxDuration: 1h
+            scope: Cluster
+            requireRecentAuth: true
+            config:
+              clusterRole: cluster-admin
