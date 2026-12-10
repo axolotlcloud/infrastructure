@@ -1,0 +1,10 @@
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: immich-backups-bucket
+  namespace: immich
+spec:
+  bucketName: axolotl-immich-backups
+  storageClassName: rook-ceph-bucket-private
+  additionalConfig:
+    bucketOwner: axolotl-immich-backups
