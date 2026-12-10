@@ -22,8 +22,7 @@ spec:
             cpu: 100m
             memory: 1Gi
           limits:
-            cpu: 500m
-            memory: 2Gi
+            memory: 1Gi
         env:
         - name: DB_TYPE
           value: postgres
@@ -56,7 +55,26 @@ spec:
         - configMapRef:
             name: jellyseerr-config
         ports:
-        - containerPort: 5055
+        - name: http
+          containerPort: 5055
+        # Answers without a login or any outside calls.
+        startupProbe:
+          httpGet:
+            path: /api/v1/status/appdata
+            port: http
+          periodSeconds: 5
+          failureThreshold: 36
+        readinessProbe:
+          httpGet:
+            path: /api/v1/status/appdata
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /api/v1/status/appdata
+            port: http
+          periodSeconds: 10
+          failureThreshold: 6
         volumeMounts:
         - name: config
           mountPath: /app/config
