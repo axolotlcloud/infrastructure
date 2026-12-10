@@ -20,6 +20,7 @@
 | Immich        | https://photos.axolotl.cloud      | Public and internal |
 | Jellyfin      | https://watch.axolotl.cloud       | Public and internal |
 | Jellyseerr    | https://request.axolotl.cloud     | Public and internal |
+| jita          | https://jita.axolotl.cloud        | Internal            |
 | OpenCloud     | https://office.axolotl.cloud      | Public and internal |
 | Prowlarr      | https://prowlarr.axolotl.cloud    | Internal            |
 | qBittorrent   | https://qbittorrent.axolotl.cloud | Internal            |

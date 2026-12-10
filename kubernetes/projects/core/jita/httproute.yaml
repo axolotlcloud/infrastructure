@@ -1,0 +1,20 @@
+# Internal only: approvers reach jita-web from the LAN or Cloudflare One.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: jita-web
+  namespace: jita-system
+spec:
+  parentRefs:
+  - name: axolotl-internal
+    namespace: istio-ingress
+  hostnames:
+  - jita.axolotl.cloud
+  rules:
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+    - name: jita-web
+      port: 80

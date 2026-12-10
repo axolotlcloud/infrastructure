@@ -1,0 +1,43 @@
+# Generates jita-web's configuration with the Entra client ID. Restart
+# jita-web after changing it.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: jita-web
+spec:
+  rules:
+  - name: generate-config
+    match:
+      any:
+      - resources:
+          kinds:
+          - serviceprincipals.azuread.upbound.io/v1beta2/Principal
+          names:
+          - jita-web
+    generate:
+      generateExisting: true
+      synchronize: true
+      apiVersion: v1
+      kind: ConfigMap
+      name: jita-web-config
+      namespace: jita-system
+      data:
+        data:
+          config.yaml: |
+            baseURL: https://jita.axolotl.cloud
+            namespace: jita
+            oidc:
+              issuer: https://login.microsoftonline.com/{{ request.object.status.atProvider.applicationTenantId }}/v2.0
+              clientID: "{{ request.object.status.atProvider.applicationId }}"
+              clientSecretFile: /var/run/secrets/jita-web/oidc-client-secret
+              providerName: Microsoft
+            session:
+              keyFile: /var/run/secrets/jita-web/session-keys
+            # The internal gateway appends the client address.
+            clientIPHeader: X-Forwarded-For
+            notifications: []
+            # To post to Discord, seal discord.sealedsecret.yaml and use:
+            # notifications:
+            # - type: discord
+            #   name: discord
+            #   urlFile: /var/run/secrets/jita-web/discord-webhook-url

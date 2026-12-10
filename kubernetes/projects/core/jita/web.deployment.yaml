@@ -1,0 +1,37 @@
+# jita-web reads its configuration from the ConfigMap that
+# entra/clusterpolicy.yaml generates, and its secrets from three Secrets: the
+# Entra client secret from Crossplane, the sealed session keys, and the
+# optional sealed Discord webhook URL.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jita-web
+  namespace: jita-system
+spec:
+  template:
+    spec:
+      volumes:
+      - name: config
+        configMap:
+          name: jita-web-config
+      - name: secrets
+        secret: null
+        projected:
+          defaultMode: 0400
+          sources:
+          - secret:
+              name: jita-web-oidc-secret
+              items:
+              - key: attribute.value
+                path: oidc-client-secret
+          - secret:
+              name: jita-web-session
+              items:
+              - key: session-keys
+                path: session-keys
+          - secret:
+              name: jita-web-discord
+              optional: true
+              items:
+              - key: discord-webhook-url
+                path: discord-webhook-url
