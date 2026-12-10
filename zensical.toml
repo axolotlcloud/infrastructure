@@ -64,6 +64,7 @@ nav = [
     "kubernetes/databases.md",
     "kubernetes/gitops.md",
     "kubernetes/observability.md",
+    "kubernetes/access.md",
   ]},
   {"Internal Services" = [
     {"Argo CD" = "https://argocd.axolotl.cloud"},
