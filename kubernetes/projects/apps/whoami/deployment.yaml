@@ -17,12 +17,37 @@ spec:
       - name: whoami
         image: traefik/whoami:latest
         imagePullPolicy: IfNotPresent
+        env:
+        # Port 80 needs root.
+        - name: WHOAMI_PORT_NUMBER
+          value: "8080"
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: [ "ALL" ]
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65534
+          runAsGroup: 65534
+          seccompProfile:
+            type: RuntimeDefault
         resources:
           requests:
             cpu: 50m
-            memory: 60Mi
+            memory: 100Mi
           limits:
-            cpu: 100m
             memory: 100Mi
         ports:
-        - containerPort: 80
+        - name: http
+          containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          periodSeconds: 10
+          failureThreshold: 6
