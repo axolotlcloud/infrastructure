@@ -1,6 +1,9 @@
 # Allows the Kubernetes API server to proxy read-only queries to Prometheus.
 # kube-prometheus's generated NetworkPolicy only admits Prometheus,
-# prometheus-adapter, Grafana, and Kiali pods.
+# prometheus-adapter, Grafana, and Kiali pods. In Cilium VXLAN tunnel mode,
+# cross-node traffic from a host-networked kube-apiserver arrives with the
+# remote-node identity (rather than kube-apiserver); all three cluster nodes
+# are control-plane nodes.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -15,7 +18,8 @@ spec:
       app.kubernetes.io/part-of: kube-prometheus
   ingress:
   - fromEntities:
-    - kube-apiserver
+    - host
+    - remote-node
     toPorts:
     - ports:
       - port: "9090"
