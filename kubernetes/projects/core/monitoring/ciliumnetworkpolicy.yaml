@@ -1,0 +1,22 @@
+# Allows the Kubernetes API server to proxy read-only queries to Prometheus.
+# kube-prometheus's generated NetworkPolicy only admits Prometheus,
+# prometheus-adapter, Grafana, and Kiali pods.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: prometheus-k8s-apiserver
+  namespace: monitoring
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: prometheus
+      app.kubernetes.io/instance: k8s
+      app.kubernetes.io/name: prometheus
+      app.kubernetes.io/part-of: kube-prometheus
+  ingress:
+  - fromEntities:
+    - kube-apiserver
+    toPorts:
+    - ports:
+      - port: "9090"
+        protocol: TCP

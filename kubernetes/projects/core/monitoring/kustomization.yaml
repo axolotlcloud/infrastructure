@@ -3,4 +3,5 @@ kind: Kustomization
 
 resources:
 - ./kube-prometheus/build.yaml
+- ./ciliumnetworkpolicy.yaml
 - ./grafanadatasource.yaml
