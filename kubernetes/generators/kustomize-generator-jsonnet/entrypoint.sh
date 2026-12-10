@@ -26,4 +26,5 @@ if [ "$USE_JB" = "true" ]; then
   jb install
 fi
 
+# shellcheck disable=SC2086 # JSONNET_ARGS holds several arguments.
 jsonnet $JSONNET_ARGS "$PROJECT_FILE"

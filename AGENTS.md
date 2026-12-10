@@ -22,14 +22,17 @@ This repository declares all of Axolotl Cloud. It's public, and merging to `main
 - Routes are HTTPRoutes on the `axolotl` gateway (public, through Cloudflare) or `axolotl-internal` (LAN and Cloudflare One). The service table in `kubernetes/README.md` lists every hostname.
 - Containers set no CPU limit, and their memory request equals their memory limit.
 - kubectl on the devbox is read-only. For more access, ask the user for a jita grant and state the role, namespace, duration, and reason, then tell the user when you're done. The roles are defined in `kubernetes/projects/core/jita/clusterroles.yaml` and `scripts/grant`.
-- Check a change with `kustomize build --enable-helm --load-restrictor LoadRestrictionsNone <app dir>`, the options Argo CD uses. Tools that aren't installed can come from `nix shell`, for example `nix shell nixpkgs#kustomize nixpkgs#kubernetes-helm`.
+- The `kubernetes-apps` hook builds the apps a change affects with `kustomize build --enable-helm --load-restrictor LoadRestrictionsNone`, the options Argo CD uses, with the Kustomize and Helm versions Argo CD ships, and validates them with kubeconform.
 
-## Checking other changes
+## Checking changes
 
-- Formatting: run `nix fmt` from `nixos/` after any change. It formats the whole repository with treefmt (nixfmt, yamlfmt, shfmt, `tofu fmt`, and mdformat outside `docs/`), and CI fails pull requests that aren't formatted. Exclusions are in `nixos/modules/treefmt.nix`.
-- `nixos/`: `nix build .#nixosConfigurations.devbox.config.system.build.toplevel` from `nixos/`.
-- `network/`: `tofu validate` (after `tofu init -backend=false`).
-- `docs/`: `uvx zensical build`.
+prek runs the repository's checks, defined in `prek.toml`. CI runs the same hooks on the files a pull request changes, one job per hook group.
+
+- Run `prek install` once per clone; worktrees share it. Commits then run the hooks on the staged files, and only the hooks that concern them.
+- `prek run` checks the staged files without committing, `prek run --all-files` checks everything, and `prek run <hook id>` runs one hook.
+- The hooks get their tools from the `nixos/` flake (`nixos/modules/checks.nix`), built on first use, so nothing else needs installing. `nix develop ./nixos` gives a shell with the same tools.
+- The treefmt hook formats staged files, which fails the commit; review and stage the changes, then commit again. `nix fmt` from `nixos/` formats the whole repository. Exclusions are in `nixos/modules/treefmt.nix`.
+- The other hooks build the devbox, build and validate the affected Kubernetes apps, validate `network/`, build the docs, lint shell scripts and workflows, scan for secrets with gitleaks, reject plaintext Kubernetes Secrets, and check that the git-crypt files are encrypted.
 
 ## Writing
 

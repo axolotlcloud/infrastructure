@@ -1,0 +1,129 @@
+# The repository's checks. Run `prek install` once per clone to run them on
+# staged files at commit time, and `prek run --all-files` to check everything.
+# CI (.github/workflows/checks.yaml) runs each group as a job on the files a
+# pull request changes. Tools come from the nixos/ flake through
+# .github/scripts/check-tools.sh.
+minimum_prek_version = "0.5.11"
+default_stages = ["pre-commit"]
+
+[priorities]
+# Formatting rewrites files, so it runs before anything reads them.
+format = 0
+check = 10
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "treefmt"
+name = "Format with treefmt"
+groups = ["format"]
+priority = "format"
+language = "system"
+entry = ".github/scripts/check-tools.sh treefmt"
+# Encrypted with git-crypt.
+exclude = '^(talos/secrets\.yaml|network/terraform\.tfvars)$'
+require_serial = true
+
+[[repos.hooks]]
+id = "kubernetes-apps"
+name = "Build and validate Kubernetes apps"
+groups = ["kubernetes"]
+priority = "check"
+language = "system"
+shell = "bash"
+entry = '.github/scripts/kubernetes-changed-apps.sh --files "$@" | .github/scripts/check-tools.sh .github/scripts/kubernetes-check-apps.sh'
+files = '^(kubernetes/|\.github/scripts/kubernetes-)'
+include_deleted = true
+require_serial = true
+
+[[repos.hooks]]
+id = "devbox"
+name = "Build the devbox"
+groups = ["nixos"]
+priority = "check"
+language = "system"
+entry = "nix build --no-link --print-build-logs ./nixos#nixosConfigurations.devbox.config.system.build.toplevel"
+files = '^nixos/'
+include_deleted = true
+pass_filenames = false
+
+[[repos.hooks]]
+id = "plaintext-secrets"
+name = "Reject plaintext Secrets"
+groups = ["secrets"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh .github/scripts/kubernetes-plaintext-secrets.sh"
+files = '^kubernetes/.*\.ya?ml$'
+
+[[repos.hooks]]
+id = "git-crypt"
+name = "Check git-crypt encryption"
+groups = ["secrets"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/git-crypt-check.sh"
+files = '^(talos/secrets\.yaml|network/terraform\.tfvars)$'
+
+[[repos.hooks]]
+id = "gitleaks"
+name = "Scan for secrets with gitleaks"
+groups = ["secrets"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh .github/scripts/gitleaks.sh"
+# Encrypted with git-crypt.
+exclude = '^(talos/secrets\.yaml|network/terraform\.tfvars)$'
+
+[[repos.hooks]]
+id = "shellcheck"
+name = "Lint shell scripts with shellcheck"
+groups = ["lint"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh shellcheck"
+types = ["shell"]
+exclude_types = ["zsh"]
+
+[[repos.hooks]]
+id = "actionlint"
+name = "Lint workflows with actionlint"
+groups = ["lint"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh actionlint"
+files = '^\.github/workflows/.*\.ya?ml$'
+
+[[repos.hooks]]
+id = "zizmor"
+name = "Audit workflows with zizmor"
+groups = ["lint"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh zizmor --offline --no-progress"
+files = '^\.github/workflows/.*\.ya?ml$'
+
+[[repos.hooks]]
+id = "tofu-validate"
+name = "Validate network/ with OpenTofu"
+groups = ["network"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh .github/scripts/tofu-validate.sh"
+files = '^network/'
+# Encrypted with git-crypt, and never loaded.
+exclude = '^network/terraform\.tfvars$'
+include_deleted = true
+pass_filenames = false
+
+[[repos.hooks]]
+id = "docs"
+name = "Build the docs"
+groups = ["docs"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh uv run --locked zensical build --clean"
+files = '^(docs/|zensical\.toml$|pyproject\.toml$|uv\.lock$|\.python-version$)'
+include_deleted = true
+pass_filenames = false
