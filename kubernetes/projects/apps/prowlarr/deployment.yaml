@@ -4,6 +4,8 @@ metadata:
   name: prowlarr
   namespace: prowlarr
 spec:
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: prowlarr
