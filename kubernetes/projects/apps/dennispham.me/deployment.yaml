@@ -28,15 +28,15 @@ spec:
         ports:
         - name: http
           containerPort: 4321
-        # A prerendered page; /about without the slash redirects.
+        # Prerendered, so it doesn't call immich.
         readinessProbe:
           httpGet:
-            path: /about/
+            path: /
             port: http
           periodSeconds: 10
         livenessProbe:
           httpGet:
-            path: /about/
+            path: /
             port: http
           periodSeconds: 10
           failureThreshold: 6
