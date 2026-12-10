@@ -1,0 +1,12 @@
+# gitleaks configuration for the gitleaks hook in prek.toml.
+[extend]
+useDefault = true
+
+# SealedSecret encryptedData values are ciphertext that only the cluster's
+# controller can decrypt.
+[[allowlists]]
+description = "SealedSecret ciphertext"
+condition = "AND"
+paths = ['''(^|/)([^/]+\.)?sealedsecret\.yaml$''']
+regexTarget = "secret"
+regexes = ['''^Ag[A-Za-z0-9+/]{200,}={0,2}$''']

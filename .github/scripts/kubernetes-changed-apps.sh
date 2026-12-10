@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
-# Prints the app directories (kubernetes/projects/*/*) affected by the changes
-# between BASE and HEAD, one per line. Run from the repository root.
+# Prints the app directories (kubernetes/projects/*/*) affected by a set of
+# changed files, one per line. Takes the files after --files, or a base ref to
+# compare with HEAD. Run from the repository root.
 set -euo pipefail
 
-base=${1:?usage: $0 BASE}
+case ${1-} in
+  --files)
+    shift
+    changed=("$@")
+    ;;
+  -* | '')
+    echo "usage: $0 BASE | --files [FILE...]" >&2
+    exit 2
+    ;;
+  *)
+    mapfile -t changed < <(git diff --name-only --no-renames "$1" HEAD)
+    ;;
+esac
 
-mapfile -t changed < <(git diff --name-only --no-renames "$base" HEAD)
 mapfile -t apps < <(find kubernetes/projects -mindepth 2 -maxdepth 2 -type d | sort)
 
 # Changes to the checks themselves affect every app.
 for path in "${changed[@]}"; do
   case $path in
-    .github/workflows/checks.yaml | .github/scripts/kubernetes-*)
+    .github/scripts/kubernetes-*)
       printf '%s\n' "${apps[@]}"
       exit 0
       ;;
