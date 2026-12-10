@@ -39,5 +39,5 @@ parameters:
 reclaimPolicy: Delete
 allowVolumeExpansion: true
 mountOptions: []
-  # uncomment the following line for debugging
-  #- debug
+# uncomment the following line for debugging
+#- debug
