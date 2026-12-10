@@ -349,8 +349,9 @@ web:
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
-    limits: {}
+      memory: 1Gi
+    limits:
+      memory: 1Gi
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
@@ -409,8 +410,9 @@ worker:
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
-    limits: {}
+      memory: 1Gi
+    limits:
+      memory: 1Gi
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
@@ -432,7 +434,12 @@ migrations:
     nodeSelector: {}
     tolerations: []
     affinity: {}
-    resources: {}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 1Gi
+      limits:
+        memory: 1Gi
     # Optional overrides for the migrate job
     command: [ "bash", "-lc" ]
     args: |
@@ -456,7 +463,12 @@ migrations:
       else
         echo "No pending migrations"
       fi
-    resources: {}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 1Gi
+      limits:
+        memory: 1Gi
 
 # SimpleFin encryption backfill job (post-install/upgrade)
 simplefin:

@@ -84,3 +84,61 @@ subjects:
 - kind: ServiceAccount
   name: devbox
   namespace: devbox
+---
+# Read-only HTTP GET access to Prometheus and Loki through the Kubernetes API
+# server's service proxy. Only the `get` verb is granted so POST/PUT/DELETE
+# requests (such as Prometheus lifecycle endpoints or Loki log pushes) are
+# refused.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: devbox-prometheus-proxy
+  namespace: monitoring
+rules:
+- apiGroups: [""]
+  resources: ["services/proxy"]
+  resourceNames:
+  - http:prometheus-k8s:web
+  - prometheus-k8s:web
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devbox-prometheus-proxy
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: devbox-prometheus-proxy
+subjects:
+- kind: ServiceAccount
+  name: devbox
+  namespace: devbox
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: devbox-loki-proxy
+  namespace: loki
+rules:
+- apiGroups: [""]
+  resources: ["services/proxy"]
+  resourceNames:
+  - http:loki-gateway:http-metrics
+  - loki-gateway:http-metrics
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devbox-loki-proxy
+  namespace: loki
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: devbox-loki-proxy
+subjects:
+- kind: ServiceAccount
+  name: devbox
+  namespace: devbox

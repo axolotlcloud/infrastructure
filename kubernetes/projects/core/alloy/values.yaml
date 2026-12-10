@@ -155,6 +155,68 @@ alloy:
         }
       }
 
+      // Kubernetes API server audit log on this node. Only the active file is tailed;
+      // rotated files are renamed copies that would be read again from the start.
+      local.file_match "kube_apiserver_audit" {
+        path_targets = [{
+          __path__ = "/var/log/audit/kube/kube-apiserver.log",
+          cluster  = "axolotl",
+          job      = "kube-apiserver-audit",
+          node     = sys.env("HOSTNAME"),
+        }]
+      }
+
+      loki.source.file "kube_apiserver_audit" {
+        targets    = local.file_match.kube_apiserver_audit.targets
+        forward_to = [loki.process.kube_apiserver_audit.receiver]
+      }
+
+      // Keeps only the devbox service account's events, for auditing jita grants.
+      loki.process "kube_apiserver_audit" {
+        stage.json {
+          expressions = {
+            username      = "user.username",
+            verb          = "verb",
+            resource      = "objectRef.resource",
+            namespace     = "objectRef.namespace",
+            response_code = "responseStatus.code",
+            timestamp     = "stageTimestamp",
+          }
+        }
+
+        // A temporary label for the exact match below, removed before sending.
+        stage.labels {
+          values = {
+            audit_username = "username",
+          }
+        }
+
+        stage.match {
+          selector = "{audit_username!=\"system:serviceaccount:devbox:devbox\"}"
+          action   = "drop"
+        }
+
+        stage.label_drop {
+          values = ["audit_username"]
+        }
+
+        stage.timestamp {
+          source = "timestamp"
+          format = "RFC3339Nano"
+        }
+
+        stage.structured_metadata {
+          values = {
+            verb          = "",
+            resource      = "",
+            namespace     = "",
+            response_code = "",
+          }
+        }
+
+        forward_to = [loki.write.default.receiver]
+      }
+
     # -- Name of existing ConfigMap to use. Used when create is false.
     name: null
     # -- Key in ConfigMap to get config from.
@@ -176,7 +238,8 @@ alloy:
 
   # -- Path to where Grafana Alloy stores data (for example, the Write-Ahead Log).
   # By default, data is lost between reboots.
-  storagePath: /tmp/alloy
+  # Kept on the node so read positions survive restarts.
+  storagePath: /var/lib/alloy/data
 
   # -- Address to listen for traffic on. 0.0.0.0 exposes the UI to other
   # containers.
@@ -227,7 +290,12 @@ alloy:
 
     # -- Extra volume mounts to add into the Grafana Alloy container. Does not
     # affect the watch container.
-    extra: []
+    extra:
+    - name: kube-apiserver-audit
+      mountPath: /var/log/audit/kube
+      readOnly: true
+    - name: data
+      mountPath: /var/lib/alloy
 
   # -- Security context to apply to the Grafana Alloy container.
   securityContext: {}
@@ -483,7 +551,17 @@ controller:
 
   volumes:
     # -- Extra volumes to add to the Grafana Alloy pod.
-    extra: []
+    extra:
+    # Leave hostPath.type unset so Talos's containerized kubelet skips its
+    # mount-namespace stat check and containerd binds the host directory
+    # directly, matching kube-apiserver's own audit volume.
+    - name: kube-apiserver-audit
+      hostPath:
+        path: /var/log/audit/kube
+    - name: data
+      hostPath:
+        path: /var/lib/alloy
+        type: DirectoryOrCreate
 
   # -- volumeClaimTemplates to add when controller.type is 'statefulset'.
   volumeClaimTemplates: []
