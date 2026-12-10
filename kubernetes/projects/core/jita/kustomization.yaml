@@ -4,19 +4,19 @@ kind: Kustomization
 # jita's base and web interface, pinned to a commit of its feat/web-ui branch.
 # Move both refs and the image tag to v0.1.0 once it's released.
 resources:
-- https://github.com/axolotlcloud/jita/config?ref=642cb72c1d0880a2353402bb09244c2047cda044
-- https://github.com/axolotlcloud/jita/config/web?ref=642cb72c1d0880a2353402bb09244c2047cda044
+- https://github.com/axolotlcloud/jita/config?ref=0bc12580a5bf617391b19878a1f1d3cbb85f74d8
+- https://github.com/axolotlcloud/jita/config/web?ref=0bc12580a5bf617391b19878a1f1d3cbb85f74d8
 - ./accesscatalog.clusterpolicy.yaml
 - ./entra
 - ./httproute.yaml
 - ./kyverno-cleanup.yaml
 - ./session.sealedsecret.yaml
 # After sealing the Discord webhook URL, add ./discord.sealedsecret.yaml here
-# and the discord notification in entra/clusterpolicy.yaml.
+# and the discord notification in web.config.yaml.
 
 images:
 - name: ghcr.io/axolotlcloud/jita
-  newTag: sha-642cb72
+  newTag: sha-0bc1258
 
 patches:
 # accesscatalog.clusterpolicy.yaml generates our catalog instead.
@@ -46,11 +46,10 @@ patches:
       name: devbox
       namespace: devbox
 - path: ./web.deployment.yaml
-# entra/clusterpolicy.yaml generates the configuration instead.
-- patch: |
-    $patch: delete
-    apiVersion: v1
-    kind: ConfigMap
-    metadata:
-      name: jita-web
-      namespace: jita-system
+
+configMapGenerator:
+- name: jita-web
+  namespace: jita-system
+  behavior: replace
+  files:
+  - config.yaml=web.config.yaml

@@ -1,0 +1,19 @@
+# jita-web's configuration. The client ID comes from entra/clusterpolicy.yaml
+# and the secrets from the Secrets in web.deployment.yaml.
+baseURL: https://jita.axolotl.cloud
+namespace: jita
+oidc:
+  issuer: https://login.microsoftonline.com/ecf32f86-3c92-49c6-8326-ce16b6789462/v2.0
+  clientIDFile: /var/run/secrets/jita-web/oidc-client-id
+  clientSecretFile: /var/run/secrets/jita-web/oidc-client-secret
+  providerName: Microsoft
+session:
+  keyFile: /var/run/secrets/jita-web/session-keys
+# The internal gateway appends the client address.
+clientIPHeader: X-Forwarded-For
+notifications: []
+# To post to Discord, seal discord.sealedsecret.yaml and use:
+# notifications:
+# - type: discord
+#   name: discord
+#   urlFile: /var/run/secrets/jita-web/discord-webhook-url
