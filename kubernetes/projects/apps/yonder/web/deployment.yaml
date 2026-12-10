@@ -47,7 +47,7 @@ spec:
         resources:
           requests:
             cpu: 100m
-            memory: 256Mi
+            memory: 512Mi
           limits:
             memory: 512Mi
       # CORS, lifecycle and versioning on the media bucket (idempotent).
@@ -84,7 +84,7 @@ spec:
         resources:
           requests:
             cpu: 100m
-            memory: 256Mi
+            memory: 512Mi
           limits:
             memory: 512Mi
       containers:
@@ -138,6 +138,6 @@ spec:
         resources:
           requests:
             cpu: 200m
-            memory: 512Mi
+            memory: 1Gi
           limits:
             memory: 1Gi
