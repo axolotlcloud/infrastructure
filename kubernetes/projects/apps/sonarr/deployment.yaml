@@ -22,8 +22,25 @@ spec:
           capabilities:
             add:
             - NET_ADMIN
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 128Mi
         ports:
         - containerPort: 9091
+        # The image's own healthcheck. gluetun restarts the VPN itself, so this
+        # only catches a hung process.
+        livenessProbe:
+          exec:
+            command:
+            - /gluetun-entrypoint
+            - healthcheck
+          initialDelaySeconds: 30
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 4
         envFrom:
         - configMapRef:
             name: sonarr-gluetun-config
@@ -37,13 +54,30 @@ spec:
             cpu: 100m
             memory: 2Gi
           limits:
-            cpu: 500m
-            memory: 4Gi
+            memory: 2Gi
         envFrom:
         - configMapRef:
             name: sonarr-config
         ports:
-        - containerPort: 8989
+        - name: http
+          containerPort: 8989
+        startupProbe:
+          httpGet:
+            path: /ping
+            port: http
+          periodSeconds: 5
+          failureThreshold: 36
+        readinessProbe:
+          httpGet:
+            path: /ping
+            port: http
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /ping
+            port: http
+          periodSeconds: 10
+          failureThreshold: 6
         volumeMounts:
         - name: config
           mountPath: /config
