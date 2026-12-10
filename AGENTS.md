@@ -33,3 +33,4 @@ This repository declares all of Axolotl Cloud. It's public, and merging to `main
 
 - Commits use Conventional Commits in lowercase: `type(scope): subject`, where the scope is the app or component, for example `fix(opencloud): ...` or `chore(rook-ceph): bump to v1.17.8`.
 - Docs, comments, and commit messages use American English and the Oxford comma, in a plain, matter-of-fact voice. Match the existing pages, such as `docs/kubernetes/networking.md`.
+- YAML files end in `.yaml`, not `.yml`.
