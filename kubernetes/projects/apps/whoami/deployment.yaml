@@ -17,10 +17,6 @@ spec:
       - name: whoami
         image: traefik/whoami:latest
         imagePullPolicy: IfNotPresent
-        env:
-        # Port 80 needs root.
-        - name: WHOAMI_PORT_NUMBER
-          value: "8080"
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -38,8 +34,9 @@ spec:
           limits:
             memory: 100Mi
         ports:
+        # containerd 2 lets non-root containers bind ports below 1024.
         - name: http
-          containerPort: 8080
+          containerPort: 80
         readinessProbe:
           httpGet:
             path: /
