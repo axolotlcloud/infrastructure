@@ -16,8 +16,6 @@ spec:
   postgresql:
     shared_preload_libraries:
     - vchord.so
-  # Base backups + continuous WAL archiving to the private Ceph RGW store
-  # (in-tree Barman Cloud; the Barman Cloud Plugin is not installed).
   backup:
     retentionPolicy: "14d"
     barmanObjectStore:
