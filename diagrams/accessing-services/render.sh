@@ -19,7 +19,7 @@ export HYPERFRAMES_NO_TELEMETRY=1 HYPERFRAMES_NO_UPDATE_CHECK=1
 docker=$(command -v docker)
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
-cat > "$bin/docker" <<EOF
+cat >"$bin/docker" <<EOF
 #!/usr/bin/env sh
 if [ "\$1" = run ]; then
   shift
