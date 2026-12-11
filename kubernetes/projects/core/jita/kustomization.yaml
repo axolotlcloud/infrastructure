@@ -4,8 +4,8 @@ kind: Kustomization
 # jita's base and web interface. Keep both refs, the image tag and digest, and
 # the jita flake input in nixos/ on the same release.
 resources:
-- https://github.com/axolotlcloud/jita/config?ref=73af1cf56599cbd8073b2960759c92f03f9db7c9
-- https://github.com/axolotlcloud/jita/config/web?ref=73af1cf56599cbd8073b2960759c92f03f9db7c9
+- https://github.com/axolotlcloud/jita/config?ref=a82b8918b722d9391c6d0df7fb6100d8af837df2
+- https://github.com/axolotlcloud/jita/config/web?ref=a82b8918b722d9391c6d0df7fb6100d8af837df2
 - ./accesscatalog.clusterpolicy.yaml
 - ./entra
 - ./entra-id.identitysource.yaml
