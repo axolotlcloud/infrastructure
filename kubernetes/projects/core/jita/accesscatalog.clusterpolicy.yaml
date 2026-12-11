@@ -3,8 +3,8 @@
 # the members of the jita-approvers Entra group, whose object ID only exists
 # once Crossplane has created it. Until then, there's no catalog and jita
 # denies every request. No grant reaches namespaces labeled
-# jita.axolotl.cloud/protected (jita's own and devbox) or the ones the API
-# server creates. Everyday grants also skip namespaces labeled
+# jita.axolotl.cloud/protected (jita's own and devbox), kube-node-lease, or
+# kube-public. Everyday grants also skip kube-system and namespaces labeled
 # jita.axolotl.cloud/sensitive, whose workloads hold credentials that reach
 # beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
 apiVersion: kyverno.io/v1
@@ -84,8 +84,7 @@ spec:
                   operator: DoesNotExist
                 - key: kubernetes.io/metadata.name
                   operator: NotIn
-                  values: &system
-                  - default
+                  values:
                   - kube-node-lease
                   - kube-public
                   - kube-system
@@ -118,7 +117,9 @@ spec:
                   operator: DoesNotExist
                 - key: kubernetes.io/metadata.name
                   operator: NotIn
-                  values: *system
+                  values:
+                  - kube-node-lease
+                  - kube-public
           - name: cluster-admin
             provider: kubernetes
             target: None
