@@ -132,17 +132,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1796908880,
-        "narHash": "sha256-bh/ePDztJy+UYSucZUv+/hBN6vC7DPb77Rq6K8xC0+0=",
+        "lastModified": 1796947711,
+        "narHash": "sha256-9/DWn+WgqvcP6EQ7OMaL9G6Zx3DKXZ+Kcsguf8pEz6c=",
         "owner": "axolotlcloud",
         "repo": "jita",
-        "rev": "0bc12580a5bf617391b19878a1f1d3cbb85f74d8",
+        "rev": "f9ae8f0008def635b9b5a45a89f37e066d4ed245",
         "type": "github"
       },
       "original": {
         "owner": "axolotlcloud",
+        "ref": "v0.1.0",
         "repo": "jita",
-        "rev": "0bc12580a5bf617391b19878a1f1d3cbb85f74d8",
         "type": "github"
       }
     },

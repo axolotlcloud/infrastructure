@@ -1,11 +1,11 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# jita's base and web interface, pinned to a commit of its feat/web-ui branch.
-# Move both refs and the image tag to v0.1.0 once it's released.
+# jita's base and web interface. Keep both refs, the image tag and digest, and
+# the jita flake input in nixos/ on the same release.
 resources:
-- https://github.com/axolotlcloud/jita/config?ref=0bc12580a5bf617391b19878a1f1d3cbb85f74d8
-- https://github.com/axolotlcloud/jita/config/web?ref=0bc12580a5bf617391b19878a1f1d3cbb85f74d8
+- https://github.com/axolotlcloud/jita/config?ref=v0.1.0
+- https://github.com/axolotlcloud/jita/config/web?ref=v0.1.0
 - ./accesscatalog.clusterpolicy.yaml
 - ./entra
 - ./httproute.yaml
@@ -16,7 +16,8 @@ resources:
 
 images:
 - name: ghcr.io/axolotlcloud/jita
-  newTag: sha-0bc1258
+  newTag: 0.1.0
+  digest: sha256:c3068154c7bd0d04a5268a32548646a0064927684ed347442608af8dfef8efa0
 
 patches:
 # accesscatalog.clusterpolicy.yaml generates our catalog instead.

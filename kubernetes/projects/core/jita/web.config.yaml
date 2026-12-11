@@ -9,8 +9,11 @@ oidc:
   providerName: Microsoft
 session:
   keyFile: /var/run/secrets/jita-web/session-keys
-# The internal gateway appends the client address.
+# The internal gateway appends the client address. Its pods are in the pod
+# CIDR.
 clientIPHeader: X-Forwarded-For
+trustedProxies:
+- 10.244.0.0/16
 notifications: []
 # To post to Discord, seal discord.sealedsecret.yaml and use:
 # notifications:
