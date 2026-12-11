@@ -1,0 +1,79 @@
+# Pods in jita's namespaces may only run jita images built and attested by
+# jita's release workflow: SLSA provenance in a Sigstore bundle on GHCR, signed
+# keylessly by the shared container-image workflow for axolotlcloud/jita.
+# Audit until the reports show it passing in the cluster; then set both
+# failureActions to Enforce and the failurePolicy to Fail.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: jita-verify-image
+  annotations:
+    # Check Pods only, where the images actually run.
+    pod-policies.kyverno.io/autogen-controllers: none
+spec:
+  background: false
+  webhookConfiguration:
+    # Gives the policy its own webhook, so nothing outside jita waits on it.
+    matchConditions:
+    - name: jita-namespaces
+      expression: request.namespace in ['jita', 'jita-system']
+    failurePolicy: Ignore
+    timeoutSeconds: 30
+  rules:
+  - name: jita-images-only
+    match:
+      any:
+      - resources:
+          kinds:
+          - Pod
+          namespaces:
+          - jita
+          - jita-system
+    validate:
+      failureAction: Audit
+      message: Pods in jita's namespaces may only run ghcr.io/axolotlcloud/jita images.
+      pattern:
+        spec:
+          =(initContainers):
+          - image: ghcr.io/axolotlcloud/jita*
+          =(ephemeralContainers):
+          - image: ghcr.io/axolotlcloud/jita*
+          containers:
+          - image: ghcr.io/axolotlcloud/jita*
+  - name: verify-provenance
+    match:
+      any:
+      - resources:
+          kinds:
+          - Pod
+          namespaces:
+          - jita
+          - jita-system
+    verifyImages:
+    - imageReferences:
+      - ghcr.io/axolotlcloud/jita*
+      type: SigstoreBundle
+      failureAction: Audit
+      required: true
+      verifyDigest: true
+      # The kustomization pins the digest already.
+      mutateDigest: false
+      attestations:
+      - type: https://slsa.dev/provenance/v1
+        attestors:
+        - entries:
+          - keyless:
+              issuer: https://token.actions.githubusercontent.com
+              # The bundle verifier matches subject exactly, so the wildcard
+              # ref needs a regular expression.
+              subjectRegExp: ^https://github\.com/axolotlcloud/workflows/\.github/workflows/container-image\.yaml@.+$
+              rekor:
+                url: https://rekor.sigstore.dev
+        conditions:
+        - all:
+          - key: "{{ buildDefinition.externalParameters.workflow.repository }}"
+            operator: Equals
+            value: https://github.com/axolotlcloud/jita
+          - key: "{{ buildDefinition.externalParameters.workflow.ref }}"
+            operator: Equals
+            value: refs/tags/v*

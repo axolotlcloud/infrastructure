@@ -11,6 +11,7 @@ resources:
 - ./httproute.yaml
 - ./kyverno-cleanup.yaml
 - ./session.sealedsecret.yaml
+- ./verify-image.yaml
 # After sealing the Discord webhook URL, add ./discord.sealedsecret.yaml here
 # and the discord notification in web.config.yaml.
 
