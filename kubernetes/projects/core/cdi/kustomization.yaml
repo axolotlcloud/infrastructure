@@ -20,6 +20,3 @@ patches:
       value: v1alpha1
     - op: remove
       path: /spec/versions/0
-- target:
-    kind: Namespace
-  path: ../../../common/jita/protected-namespace.patch.yaml

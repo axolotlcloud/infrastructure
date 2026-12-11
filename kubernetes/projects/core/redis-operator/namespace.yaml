@@ -3,5 +3,4 @@ kind: Namespace
 metadata:
   name: redis-operator
   labels:
-    jita.axolotl.cloud/protected: "true"
     istio.io/dataplane-mode: ambient

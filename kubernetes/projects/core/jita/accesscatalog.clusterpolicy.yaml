@@ -2,9 +2,11 @@
 # the approvers, who approve them at https://jita.axolotl.cloud. Approvers are
 # the members of the jita-approvers Entra group, whose object ID only exists
 # once Crossplane has created it. Until then, there's no catalog and jita
-# denies every request. Grants reach every namespace except those labeled
-# jita.axolotl.cloud/protected (core namespaces and devbox) and the ones the
-# API server creates.
+# denies every request. No grant reaches namespaces labeled
+# jita.axolotl.cloud/protected (jita's own and devbox) or the ones the API
+# server creates. Everyday grants also skip namespaces labeled
+# jita.axolotl.cloud/sensitive, whose workloads hold credentials that reach
+# beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -37,6 +39,8 @@ spec:
             - claim: username
               values:
               - system:serviceaccount:devbox:devbox
+            grants:
+            - "*"
           approvers:
           - name: approvers
             source: entra-id
@@ -44,6 +48,8 @@ spec:
             - claim: groups
               values:
               - "{{ request.object.status.atProvider.objectId }}"
+            subjects:
+            - "*"
             grants:
             - secrets-reader
             - pod-operator
@@ -57,6 +63,8 @@ spec:
               - "{{ request.object.status.atProvider.objectId }}"
             - claim: auth_time
               maxAge: 5m
+            subjects:
+            - "*"
             grants:
             - namespace-admin
             - cluster-admin
@@ -68,13 +76,15 @@ spec:
             maxDuration: 2h
             config:
               clusterRole: jita-secrets-reader
-              namespaceSelector: &namespaces
+              namespaceSelector: &everyday
                 matchExpressions:
                 - key: jita.axolotl.cloud/protected
                   operator: DoesNotExist
+                - key: jita.axolotl.cloud/sensitive
+                  operator: DoesNotExist
                 - key: kubernetes.io/metadata.name
                   operator: NotIn
-                  values:
+                  values: &system
                   - default
                   - kube-node-lease
                   - kube-public
@@ -86,7 +96,7 @@ spec:
             maxDuration: 4h
             config:
               clusterRole: jita-pod-operator
-              namespaceSelector: *namespaces
+              namespaceSelector: *everyday
           - name: pod-exec
             provider: kubernetes
             target: Required
@@ -94,7 +104,7 @@ spec:
             maxDuration: 2h
             config:
               clusterRole: jita-pod-exec
-              namespaceSelector: *namespaces
+              namespaceSelector: *everyday
           - name: namespace-admin
             provider: kubernetes
             target: Required
@@ -102,7 +112,13 @@ spec:
             maxDuration: 4h
             config:
               clusterRole: admin
-              namespaceSelector: *namespaces
+              namespaceSelector:
+                matchExpressions:
+                - key: jita.axolotl.cloud/protected
+                  operator: DoesNotExist
+                - key: kubernetes.io/metadata.name
+                  operator: NotIn
+                  values: *system
           - name: cluster-admin
             provider: kubernetes
             target: None

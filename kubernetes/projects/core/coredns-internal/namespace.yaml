@@ -3,5 +3,4 @@ kind: Namespace
 metadata:
   name: coredns-internal
   labels:
-    jita.axolotl.cloud/protected: "true"
     pod-security.kubernetes.io/enforce: restricted

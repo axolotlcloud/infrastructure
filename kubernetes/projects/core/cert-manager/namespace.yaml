@@ -3,5 +3,5 @@ kind: Namespace
 metadata:
   name: cert-manager
   labels:
-    jita.axolotl.cloud/protected: "true"
+    jita.axolotl.cloud/sensitive: "true"
     istio.io/dataplane-mode: ambient

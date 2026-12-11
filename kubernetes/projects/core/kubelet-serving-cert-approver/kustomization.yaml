@@ -7,4 +7,4 @@ resources:
 patches:
 - target:
     kind: Namespace
-  path: ../../../common/jita/protected-namespace.patch.yaml
+  path: ../../../common/jita/sensitive-namespace.patch.yaml

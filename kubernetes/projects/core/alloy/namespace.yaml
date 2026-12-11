@@ -3,7 +3,6 @@ kind: Namespace
 metadata:
   name: alloy
   labels:
-    jita.axolotl.cloud/protected: "true"
     istio.io/dataplane-mode: ambient
     # hostPath volumes for the API server audit log and Alloy's positions.
     pod-security.kubernetes.io/enforce: privileged

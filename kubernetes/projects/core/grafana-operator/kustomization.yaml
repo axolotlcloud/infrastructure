@@ -19,6 +19,3 @@ patches:
       path: /metadata/labels
       value:
         istio.io/dataplane-mode: ambient
-- target:
-    kind: Namespace
-  path: ../../../common/jita/protected-namespace.patch.yaml

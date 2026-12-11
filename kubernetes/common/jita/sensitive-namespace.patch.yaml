@@ -1,0 +1,12 @@
+# Marks a namespace whose workloads hold credentials that reach beyond it.
+# The catalog's everyday grants skip these namespaces; namespace-admin, which
+# needs a fresh sign-in to approve, still reaches them. With a patch target,
+# kustomize ignores the name below and labels every matching Namespace. List
+# it last in patches: some apps replace a Namespace's labels in an earlier
+# patch.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: any
+  labels:
+    jita.axolotl.cloud/sensitive: "true"
