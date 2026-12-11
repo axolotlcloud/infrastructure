@@ -12,9 +12,9 @@ spec:
         type: Scope
     web:
       redirectUris:
-      - https://jita.axolotl.cloud/callback
-    # jita-web needs auth_time to check recent sign-ins before high-impact
-    # approvals, and groups to match group approvers.
+      - https://jita.axolotl.cloud/callback/entra-id
+    # The catalog's approvers match groups, and admin approvals check
+    # auth_time.
     groupMembershipClaims:
     - SecurityGroup
     optionalClaims:

@@ -1,0 +1,10 @@
+# Lets jita-web record approvals for people who sign in with Entra ID. The name
+# matches the source in web.config.yaml and the catalog's approvers.
+apiVersion: jita.axolotl.cloud/v1alpha1
+kind: IdentitySource
+metadata:
+  name: entra-id
+spec:
+  serviceAccount:
+    namespace: jita-system
+    name: jita-web
