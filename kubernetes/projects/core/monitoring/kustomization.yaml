@@ -5,3 +5,8 @@ resources:
 - ./kube-prometheus/build.yaml
 - ./ciliumnetworkpolicy.yaml
 - ./grafanadatasource.yaml
+
+patches:
+- target:
+    kind: Namespace
+  path: ../../../common/jita/protected-namespace.patch.yaml

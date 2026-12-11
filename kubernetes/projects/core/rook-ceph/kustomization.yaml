@@ -40,3 +40,6 @@ patches:
       value:
         istio.io/dataplane-mode: ambient
         pod-security.kubernetes.io/enforce: privileged
+- target:
+    kind: Namespace
+  path: ../../../common/jita/protected-namespace.patch.yaml

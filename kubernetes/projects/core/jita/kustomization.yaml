@@ -48,6 +48,9 @@ patches:
       name: devbox
       namespace: devbox
 - path: ./web.deployment.yaml
+- target:
+    kind: Namespace
+  path: ../../../common/jita/protected-namespace.patch.yaml
 
 configMapGenerator:
 - name: jita-web

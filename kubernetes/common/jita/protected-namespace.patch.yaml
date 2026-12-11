@@ -1,0 +1,10 @@
+# Keeps jita grants out of a namespace: the catalog's grants only target
+# namespaces without this label. With a patch target, kustomize ignores the
+# name below and labels every matching Namespace. List it last in patches:
+# some apps replace a Namespace's labels in an earlier patch.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: any
+  labels:
+    jita.axolotl.cloud/protected: "true"

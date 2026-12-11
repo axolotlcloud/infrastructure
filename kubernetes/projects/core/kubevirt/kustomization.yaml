@@ -10,3 +10,8 @@ kind: Kustomization
 resources:
 - https://github.com/kubevirt/kubevirt/releases/download/v1.8.4/kubevirt-operator.yaml
 - ./kubevirt.yaml
+
+patches:
+- target:
+    kind: Namespace
+  path: ../../../common/jita/protected-namespace.patch.yaml

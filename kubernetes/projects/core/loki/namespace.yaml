@@ -3,4 +3,5 @@ kind: Namespace
 metadata:
   name: loki
   labels:
+    jita.axolotl.cloud/protected: "true"
     istio.io/dataplane-mode: ambient

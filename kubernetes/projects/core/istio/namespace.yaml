@@ -3,6 +3,7 @@ kind: Namespace
 metadata:
   name: istio-system
   labels:
+    jita.axolotl.cloud/protected: "true"
     pod-security.kubernetes.io/enforce: privileged
 ---
 apiVersion: v1
@@ -10,4 +11,5 @@ kind: Namespace
 metadata:
   name: istio-ingress
   labels:
+    jita.axolotl.cloud/protected: "true"
     istio.io/dataplane-mode: ambient
