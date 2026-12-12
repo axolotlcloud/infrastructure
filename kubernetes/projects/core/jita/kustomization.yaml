@@ -22,6 +22,24 @@ images:
   digest: sha256:8480a7af70a2cb9e732c85ef6780f25e61ad020effe26acab5733018b9ea8307
 
 patches:
+# Kubernetes 1.33's CEL has no distinct(). Without it, a caller whose groups
+# or extra values repeat is rejected (fail closed). Remove with jita 0.2.1.
+- target:
+    kind: ValidatingAdmissionPolicy
+    name: jita-accessrequest
+  patch: |
+    - op: test
+      path: /spec/variables/20/name
+      value: userGroupsMap
+    - op: replace
+      path: /spec/variables/20/expression
+      value: "request.userInfo.?groups.orValue([]).transformMapEntry(i, v, {v: true})"
+    - op: test
+      path: /spec/variables/21/name
+      value: userExtraMap
+    - op: replace
+      path: /spec/variables/21/expression
+      value: "request.userInfo.?extra.orValue({}).transformMapEntry(k, vals, {'extra.' + k: vals.transformMapEntry(i, v, {v: true})})"
 # Our grant roles replace the rules of jita's sample roles.
 - path: ./clusterroles.yaml
 - target:
