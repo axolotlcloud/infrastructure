@@ -1,14 +1,29 @@
 # jita-web reads its secrets from a projected volume: the client ID that
 # entra/clusterpolicy.yaml generates, the Entra client secret from Crossplane,
 # the sealed session keys, and the optional sealed Discord webhook URL.
+#
+# Runs one replica per node. Sessions live in sealed cookies, so replicas are
+# stateless, except logging out only revokes the session on the replica that
+# handled it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: jita-web
   namespace: jita-system
 spec:
+  replicas: 3
   template:
     spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        nodeTaintsPolicy: Honor
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: jita-web
+        matchLabelKeys:
+        - pod-template-hash
       volumes:
       - name: secrets
         secret: null

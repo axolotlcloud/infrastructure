@@ -13,6 +13,7 @@ resources:
 - ./requester.yaml
 - ./httproute.yaml
 - ./kyverno-cleanup.yaml
+- ./poddisruptionbudgets.yaml
 - ./session.sealedsecret.yaml
 - ./verify-image.yaml
 
@@ -31,6 +32,7 @@ patches:
       path: /metadata/labels
       value:
         istio.io/dataplane-mode: ambient
+- path: ./controller.deployment.yaml
 - path: ./web.deployment.yaml
 - target:
     kind: Namespace
