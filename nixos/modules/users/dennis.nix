@@ -113,7 +113,7 @@
                 - You commit as the axolotl-agent bot. Push a branch and open a pull request instead of pushing to the default branch.
                 - All of Axolotl Cloud is declared in the axolotlcloud/infrastructure repository: networking (`network/`), Talos (`talos/`), Kubernetes (`kubernetes/`), and this VM (`nixos/`).
                 - There's no sudo. This VM's packages and services come from that repository's `nixos/`, so propose changes there as a pull request.
-                - `/tmp` is a local SSD, wiped when the VM restarts. `/` and `/home` are hard drives over the network.
+                - `/tmp` is a 4 GiB tmpfs in RAM, wiped on reboot — keep large caches and worktrees on `/home` (or `/var/tmp` for large throwaway files). `/` and `/home` are hard drives over the network.
                 - kubectl uses a read-only account that can't read Secrets, so you can seal secrets with `kubeseal` but not unseal them.
                 - For more cluster access, ask through jita, which waits for the user's approval: `jita run <grant> [namespace] <duration> "<reason>" -- <cmd>` for one command, or `jita request` with the same arguments and `jita release <request>` as soon as you're done. The grants are secrets-reader, pod-operator, pod-exec, and namespace-admin in a namespace, and cluster-admin.
                 - Prometheus and Loki are reachable read-only through `kubectl get --raw` at `/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/...` and `/api/v1/namespaces/loki/services/http:loki-gateway:http-metrics/proxy/...`.

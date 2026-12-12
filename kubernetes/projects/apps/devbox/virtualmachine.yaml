@@ -60,10 +60,6 @@ spec:
             serial: k8s
             disk:
               bus: virtio
-          - name: scratch
-            serial: scratch
-            disk:
-              bus: virtio
           - name: github
             serial: github
             disk:
@@ -92,8 +88,3 @@ spec:
       - name: github
         secret:
           secretName: devbox-github-app
-      # The guest's /tmp, on the node's NVMe rather than Ceph's hard drives.
-      # A sparse file in the pod's ephemeral storage, blank at every start.
-      - name: scratch
-        emptyDisk:
-          capacity: 64Gi

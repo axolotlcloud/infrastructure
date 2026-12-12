@@ -58,29 +58,22 @@
       systemd.tmpfiles.rules = lib.mapAttrsToList (
         name: user: "d ${user.home} ${user.homeMode} ${name} ${user.group} -"
       ) (lib.filterAttrs (_: user: user.isNormalUser) config.users.users);
-      # growpart makes its temporary directory in /tmp, which the scratch disk
-      # can be mounted over while it runs.
+      # growpart makes its temporary directory in /tmp, which tmp.mount can
+      # mount over while it runs.
       systemd.services.growpart.environment.TMPDIR = "/run";
       # Discards free space back to Ceph so the RBD volumes stay thin.
       services.fstrim.enable = true;
 
-      # Ceph here is all hard drives, so small synchronous writes are slow.
-      # /tmp, where builds (Nix's included) write their scratch files, is
-      # instead an emptyDisk on the node's NVMe (serial "scratch"): blank
-      # every time the VM starts, so formatted then.
-      fileSystems."/tmp" = {
-        device = "/dev/disk/by-id/virtio-scratch";
-        fsType = "ext4";
-        autoFormat = true;
-        options = [
-          "noatime"
-          "nosuid"
-          "nodev"
-        ];
+      # /tmp in RAM rather than a node-local emptyDisk, so live migrations
+      # don't have to block-copy a writable scratch disk without post-copy.
+      # Capped at 4G (25% of the 16Gi guest) so runaway temp files can't push
+      # the Burstable VM far past its 8Gi request or bloat migration RAM;
+      # unused capacity takes no memory, cold pages spill to zram, and
+      # everything in /tmp is wiped on reboot.
+      boot.tmp = {
+        useTmpfs = true;
+        tmpfsSize = "4G";
       };
-      # Also empties it on a reboot inside the guest, which keeps the disk,
-      # and sets /tmp's mode (1777) on the fresh filesystem.
-      boot.tmp.cleanOnBoot = true;
 
       # The VM requests 8Gi from the node but the guest sees 16Gi. Free page
       # reporting (on by default in KubeVirt) returns freed pages to the host;
@@ -97,11 +90,18 @@
         "damon_reclaim.wmarks_high=1000"
       ];
 
+      # Keep Nix builds and daemon scratch on the root disk rather than the
+      # 4G /tmp tmpfs. Nix 2.35 defaults local-store builds to /nix/var/nix/builds,
+      # and pinning it here makes that explicit.
+      systemd.services.nix-daemon.environment.TMPDIR = "/var/tmp";
       nix = {
-        settings.experimental-features = [
-          "nix-command"
-          "flakes"
-        ];
+        settings = {
+          build-dir = "/nix/var/nix/builds";
+          experimental-features = [
+            "nix-command"
+            "flakes"
+          ];
+        };
         gc = {
           automatic = true;
           dates = "weekly";
