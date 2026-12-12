@@ -20,7 +20,7 @@
     };
     import-tree.url = "github:denful/import-tree";
     jita = {
-      url = "github:axolotlcloud/jita/v0.2.0";
+      url = "github:axolotlcloud/jita/v0.2.1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
