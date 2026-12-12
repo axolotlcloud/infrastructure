@@ -4,11 +4,12 @@ kind: Kustomization
 # jita's base and web interface. Keep both refs, the image tag and digest, and
 # the jita flake input in nixos/ on the same release.
 resources:
-- https://github.com/axolotlcloud/jita/config?ref=a82b8918b722d9391c6d0df7fb6100d8af837df2
-- https://github.com/axolotlcloud/jita/config/web?ref=a82b8918b722d9391c6d0df7fb6100d8af837df2
+- https://github.com/axolotlcloud/jita/deploy?ref=e22d22c1e94c9b97582c3f97a8779052b147744f
+- https://github.com/axolotlcloud/jita/deploy/web?ref=e22d22c1e94c9b97582c3f97a8779052b147744f
 - ./accesscatalog.clusterpolicy.yaml
 - ./entra
 - ./entra-id.identitysource.yaml
+- ./requester.yaml
 - ./httproute.yaml
 - ./kyverno-cleanup.yaml
 - ./session.sealedsecret.yaml
@@ -22,20 +23,6 @@ images:
   digest: sha256:c3068154c7bd0d04a5268a32548646a0064927684ed347442608af8dfef8efa0
 
 patches:
-# accesscatalog.clusterpolicy.yaml generates our catalog instead.
-- patch: |
-    $patch: delete
-    apiVersion: jita.axolotl.cloud/v1alpha1
-    kind: AccessCatalog
-    metadata:
-      name: default
-# entra-id.identitysource.yaml replaces jita-web's sample source.
-- patch: |
-    $patch: delete
-    apiVersion: jita.axolotl.cloud/v1alpha1
-    kind: IdentitySource
-    metadata:
-      name: sso
 # Our grant roles replace the rules of jita's sample roles.
 - path: ./clusterroles.yaml
 - target:
@@ -45,16 +32,6 @@ patches:
       path: /metadata/labels
       value:
         istio.io/dataplane-mode: ambient
-- patch: |
-    apiVersion: rbac.authorization.k8s.io/v1
-    kind: RoleBinding
-    metadata:
-      name: jita-requester
-      namespace: jita
-    subjects:
-    - kind: ServiceAccount
-      name: devbox
-      namespace: devbox
 - path: ./web.deployment.yaml
 - target:
     kind: Namespace
