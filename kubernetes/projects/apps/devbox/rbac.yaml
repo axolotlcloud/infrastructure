@@ -41,6 +41,7 @@ rules:
   - grafana.integreatly.org
   - groupsnapshot.storage.k8s.io
   - instancetype.kubevirt.io
+  - jita.axolotl.cloud
   - kubevirt.io
   - migrations.kubevirt.io
   - monitoring.coreos.com

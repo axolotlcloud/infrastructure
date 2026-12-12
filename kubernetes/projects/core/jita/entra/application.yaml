@@ -1,0 +1,24 @@
+apiVersion: applications.azuread.upbound.io/v1beta2
+kind: Application
+metadata:
+  name: jita-web
+spec:
+  forProvider:
+    displayName: Axolotl Cloud - jita
+    requiredResourceAccess:
+    - resourceAppId: 00000003-0000-0000-c000-000000000000 # Microsoft Graph
+      resourceAccess:
+      - id: e1fe6dd8-ba31-4d61-89e7-88639da4683d # User.Read
+        type: Scope
+    web:
+      redirectUris:
+      - https://jita.axolotl.cloud/callback/entra-id
+    # The catalog's approvers match groups, and admin approvals check
+    # auth_time.
+    groupMembershipClaims:
+    - SecurityGroup
+    optionalClaims:
+      idToken:
+      - name: auth_time
+  providerConfigRef:
+    name: default

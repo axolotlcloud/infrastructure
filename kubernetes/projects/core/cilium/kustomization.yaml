@@ -17,3 +17,8 @@ helmCharts:
   valuesFile: values.yaml
   version: 1.18.0
   includeCRDs: true
+
+patches:
+- target:
+    kind: Namespace
+  path: ../../../common/jita/sensitive-namespace.patch.yaml

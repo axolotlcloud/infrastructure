@@ -1,0 +1,129 @@
+# Generates the default AccessCatalog: the grants the devbox can request, and
+# the approvers, who approve them at https://jita.axolotl.cloud. Approvers are
+# the members of the jita-approvers Entra group, whose object ID only exists
+# once Crossplane has created it. Until then, there's no catalog and jita
+# denies every request. No grant reaches namespaces labeled
+# jita.axolotl.cloud/protected (jita's own and devbox), kube-node-lease, or
+# kube-public. Everyday grants also skip kube-system and namespaces labeled
+# jita.axolotl.cloud/sensitive, whose workloads hold credentials that reach
+# beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: jita-accesscatalog
+  annotations:
+    # After jita's CRDs.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  rules:
+  - name: generate-accesscatalog
+    match:
+      any:
+      - resources:
+          kinds:
+          - groups.azuread.upbound.io/v1beta2/Group
+          names:
+          - jita-approvers
+    generate:
+      generateExisting: true
+      synchronize: true
+      apiVersion: jita.axolotl.cloud/v1alpha1
+      kind: AccessCatalog
+      name: default
+      data:
+        spec:
+          subjects:
+          - name: devbox
+            source: kubernetes
+            when:
+            - claim: username
+              values:
+              - system:serviceaccount:devbox:devbox
+            grants:
+            - "*"
+          approvers:
+          - name: approvers
+            source: entra-id
+            when:
+            - claim: groups
+              values:
+              - "{{ request.object.status.atProvider.objectId }}"
+            subjects:
+            - "*"
+            grants:
+            - secrets-reader
+            - pod-operator
+            - pod-exec
+          # Admin grants need a sign-in from the last five minutes.
+          - name: admin-approvers
+            source: entra-id
+            when:
+            - claim: groups
+              values:
+              - "{{ request.object.status.atProvider.objectId }}"
+            - claim: auth_time
+              maxAge: 5m
+            subjects:
+            - "*"
+            grants:
+            - namespace-admin
+            - cluster-admin
+          grants:
+          - name: secrets-reader
+            provider: kubernetes
+            target: Required
+            defaultDuration: 30m
+            maxDuration: 2h
+            config:
+              clusterRole: jita-secrets-reader
+              namespaceSelector: &everyday
+                matchExpressions:
+                - key: jita.axolotl.cloud/protected
+                  operator: DoesNotExist
+                - key: jita.axolotl.cloud/sensitive
+                  operator: DoesNotExist
+                - key: kubernetes.io/metadata.name
+                  operator: NotIn
+                  values:
+                  - kube-node-lease
+                  - kube-public
+                  - kube-system
+          - name: pod-operator
+            provider: kubernetes
+            target: Required
+            defaultDuration: 30m
+            maxDuration: 4h
+            config:
+              clusterRole: jita-pod-operator
+              namespaceSelector: *everyday
+          - name: pod-exec
+            provider: kubernetes
+            target: Required
+            defaultDuration: 30m
+            maxDuration: 2h
+            config:
+              clusterRole: jita-pod-exec
+              namespaceSelector: *everyday
+          - name: namespace-admin
+            provider: kubernetes
+            target: Required
+            defaultDuration: 1h
+            maxDuration: 4h
+            config:
+              clusterRole: admin
+              namespaceSelector:
+                matchExpressions:
+                - key: jita.axolotl.cloud/protected
+                  operator: DoesNotExist
+                - key: kubernetes.io/metadata.name
+                  operator: NotIn
+                  values:
+                  - kube-node-lease
+                  - kube-public
+          - name: cluster-admin
+            provider: kubernetes
+            target: None
+            defaultDuration: 15m
+            maxDuration: 1h
+            config:
+              clusterRole: cluster-admin

@@ -3,6 +3,7 @@ kind: Namespace
 metadata:
   name: istio-system
   labels:
+    jita.axolotl.cloud/sensitive: "true"
     pod-security.kubernetes.io/enforce: privileged
 ---
 apiVersion: v1

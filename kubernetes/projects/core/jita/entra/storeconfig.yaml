@@ -1,0 +1,7 @@
+apiVersion: azuread.upbound.io/v1alpha1
+kind: StoreConfig
+metadata:
+  name: jita-web-store-config
+spec:
+  defaultScope: jita-system
+  type: Kubernetes

@@ -1,7 +1,44 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+# jita's base and web interface. Keep both refs, the image tag and digest, and
+# the jita flake input in nixos/ on the same release.
 resources:
-- namespace.yaml
-- clusterroles.yaml
-- kyverno-cleanup.yaml
+- https://github.com/axolotlcloud/jita/deploy?ref=v0.2.0
+- https://github.com/axolotlcloud/jita/deploy/web?ref=v0.2.0
+- ./accesscatalog.clusterpolicy.yaml
+- ./discord.sealedsecret.yaml
+- ./entra
+- ./entra-id.identitysource.yaml
+- ./requester.yaml
+- ./httproute.yaml
+- ./kyverno-cleanup.yaml
+- ./session.sealedsecret.yaml
+- ./verify-image.yaml
+
+images:
+- name: ghcr.io/axolotlcloud/jita
+  newTag: 0.2.0
+  digest: sha256:8480a7af70a2cb9e732c85ef6780f25e61ad020effe26acab5733018b9ea8307
+
+patches:
+# Our grant roles replace the rules of jita's sample roles.
+- path: ./clusterroles.yaml
+- target:
+    kind: Namespace
+  patch: |
+    - op: add
+      path: /metadata/labels
+      value:
+        istio.io/dataplane-mode: ambient
+- path: ./web.deployment.yaml
+- target:
+    kind: Namespace
+  path: ../../../common/jita/protected-namespace.patch.yaml
+
+configMapGenerator:
+- name: jita-web
+  namespace: jita-system
+  behavior: replace
+  files:
+  - config.yaml=web.config.yaml

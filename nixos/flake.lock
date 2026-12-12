@@ -125,6 +125,27 @@
         "type": "github"
       }
     },
+    "jita": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797039781,
+        "narHash": "sha256-scIzal55LihZS04O4qDebg6lAQ9xZZXgObHTHBJlh7Y=",
+        "owner": "axolotlcloud",
+        "repo": "jita",
+        "rev": "6c810fbca0a1d39e8cf9ce46349c664dd73b1d24",
+        "type": "github"
+      },
+      "original": {
+        "owner": "axolotlcloud",
+        "ref": "v0.2.0",
+        "repo": "jita",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1770107345,
@@ -181,6 +202,7 @@
         "flake-parts": "flake-parts",
         "home-manager": "home-manager",
         "import-tree": "import-tree",
+        "jita": "jita",
         "nixpkgs": "nixpkgs_2",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "treefmt-nix": "treefmt-nix_2"
