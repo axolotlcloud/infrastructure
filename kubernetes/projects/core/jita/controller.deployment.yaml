@@ -1,0 +1,23 @@
+# Run one replica per node. jita-controller uses leader election, so the extra
+# replicas wait as standbys. Honor node taints so a cordoned node does not block
+# rescheduling during a drain, and scope the spread by pod-template-hash for
+# rolling updates.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jita-controller
+  namespace: jita-system
+spec:
+  replicas: 3
+  template:
+    spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        nodeTaintsPolicy: Honor
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: jita-controller
+        matchLabelKeys:
+        - pod-template-hash

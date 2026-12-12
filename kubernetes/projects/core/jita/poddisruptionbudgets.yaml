@@ -1,0 +1,27 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: jita-controller
+  namespace: jita-system
+  labels:
+    app.kubernetes.io/name: jita-controller
+    app.kubernetes.io/part-of: jita
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jita-controller
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: jita-web
+  namespace: jita-system
+  labels:
+    app.kubernetes.io/name: jita-web
+    app.kubernetes.io/part-of: jita
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jita-web
