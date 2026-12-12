@@ -4,6 +4,10 @@
 # arguments, from stdin. Run from the repository root.
 set -euo pipefail
 
+# Git exports GIT_DIR and GIT_INDEX_FILE to hooks. Without unsetting them,
+# kustomize's clones of remote bases run against this repository instead.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX
+
 # The cluster's Kubernetes version. Update it with Talos upgrades.
 kubernetes_version=1.33.2
 crds_catalog_ref=04af58d740718c4dc719441bf39fb284c784f4a8
