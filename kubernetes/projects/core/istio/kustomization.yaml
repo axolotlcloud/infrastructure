@@ -3,7 +3,7 @@ kind: Kustomization
 
 resources:
 - https://raw.githubusercontent.com/istio/istio/refs/tags/1.29.2/samples/addons/extras/prometheus-operator.yaml
-- ./gateway-config.yaml
+- ./gateway.configmap.yaml
 - ./gateway.yaml
 - ./https-redirect.httproute.yaml
 - ./internal.gateway.yaml
