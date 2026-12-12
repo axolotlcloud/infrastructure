@@ -18,9 +18,7 @@ session:
 clientIPHeader: X-Forwarded-For
 trustedProxies:
 - 10.244.0.0/16
-notifications: []
-# To post to Discord, seal the webhook URL (see kustomization.yaml) and use:
-# notifications:
-# - type: discord
-#   name: discord
-#   urlFile: /var/run/secrets/jita-web/discord-webhook-url
+notifications:
+- type: discord
+  name: discord
+  urlFile: /var/run/secrets/jita-web/discord-webhook-url

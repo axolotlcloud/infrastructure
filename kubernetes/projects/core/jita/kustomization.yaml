@@ -7,6 +7,7 @@ resources:
 - https://github.com/axolotlcloud/jita/deploy?ref=v0.2.0
 - https://github.com/axolotlcloud/jita/deploy/web?ref=v0.2.0
 - ./accesscatalog.clusterpolicy.yaml
+- ./discord.sealedsecret.yaml
 - ./entra
 - ./entra-id.identitysource.yaml
 - ./requester.yaml
@@ -14,12 +15,6 @@ resources:
 - ./kyverno-cleanup.yaml
 - ./session.sealedsecret.yaml
 - ./verify-image.yaml
-# For Discord notifications, seal the webhook URL, list
-# ./discord.sealedsecret.yaml here, and enable the discord notification in
-# web.config.yaml:
-#   kubectl create secret generic jita-web-discord -n jita-system \
-#     --from-file=discord-webhook-url=/dev/stdin --dry-run=client -o yaml \
-#     <<<'<webhook URL>' | kubeseal -o yaml > discord.sealedsecret.yaml
 
 images:
 - name: ghcr.io/axolotlcloud/jita
