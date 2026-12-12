@@ -1,10 +1,10 @@
 profile: ambient
 
 autoscaleEnabled: true
-autoscaleMin: 1
+autoscaleMin: 2
 autoscaleMax: 3
 autoscaleBehavior: {}
-replicaCount: 1
+replicaCount: 2
 rollingMaxSurge: 100%
 rollingMaxUnavailable: 25%
 
@@ -20,6 +20,8 @@ traceSampling: 1.0
 resources:
   requests:
     cpu: 500m
+    memory: 2048Mi
+  limits:
     memory: 2048Mi
 
 # Set to `type: RuntimeDefault` to use the default profile if available.
@@ -72,7 +74,17 @@ serviceAnnotations: {}
 serviceAccountAnnotations: {}
 sidecarInjectorWebhookAnnotations: {}
 
-topologySpreadConstraints: []
+topologySpreadConstraints:
+- maxSkew: 1
+  topologyKey: kubernetes.io/hostname
+  whenUnsatisfiable: DoNotSchedule
+  nodeTaintsPolicy: Honor
+  labelSelector:
+    matchLabels:
+      app: istiod
+      istio.io/rev: "1-29-2"
+  matchLabelKeys:
+  - pod-template-hash
 
 # You can use jwksResolverExtraRootCA to provide a root certificate
 # in PEM format. This will then be trusted by pilot when resolving
@@ -221,6 +233,10 @@ ownerName: ""
 # See https://istio.io/docs/reference/config/istio.mesh.v1alpha1/ for all available options
 meshConfig:
   enablePrometheusMerge: true
+  defaultConfig:
+    # Pin Envoy worker threads because proxy containers set no CPU limit;
+    # otherwise ISTIO_CPU_LIMIT falls back to the node's full CPU count.
+    concurrency: 2
 
 experimental:
   stableValidationPolicy: false
@@ -396,14 +412,14 @@ global:
       enabled: true
       failureThreshold: 600 # 10 minutes
 
-    # Resources for the sidecar.
+    # Resources for the sidecar and gateways.
     resources:
       requests:
         cpu: 100m
-        memory: 128Mi
+        memory: 512Mi
       limits:
-        cpu: 2000m
-        memory: 1024Mi
+        cpu: null
+        memory: 512Mi
 
     # Default port for Pilot agent health checks. A value of 0 will disable health checking.
     statusPort: 15020

@@ -10,6 +10,10 @@ spec:
   infrastructure:
     annotations:
       lbipam.cilium.io/ips: 10.0.11.20
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: axolotl-gateway-config
   listeners:
   - name: audreyasked-com
     hostname: audreyasked.com
