@@ -4,8 +4,8 @@ kind: Kustomization
 # jita's base and web interface. Keep both refs, the image tag and digest, and
 # the jita flake input in nixos/ on the same release.
 resources:
-- https://github.com/axolotlcloud/jita/deploy?ref=e22d22c1e94c9b97582c3f97a8779052b147744f
-- https://github.com/axolotlcloud/jita/deploy/web?ref=e22d22c1e94c9b97582c3f97a8779052b147744f
+- https://github.com/axolotlcloud/jita/deploy?ref=v0.2.0
+- https://github.com/axolotlcloud/jita/deploy/web?ref=v0.2.0
 - ./accesscatalog.clusterpolicy.yaml
 - ./entra
 - ./entra-id.identitysource.yaml
@@ -19,8 +19,8 @@ resources:
 
 images:
 - name: ghcr.io/axolotlcloud/jita
-  newTag: 0.1.0
-  digest: sha256:c3068154c7bd0d04a5268a32548646a0064927684ed347442608af8dfef8efa0
+  newTag: 0.2.0
+  digest: sha256:8480a7af70a2cb9e732c85ef6780f25e61ad020effe26acab5733018b9ea8307
 
 patches:
 # Our grant roles replace the rules of jita's sample roles.
