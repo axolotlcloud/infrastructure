@@ -1,8 +1,8 @@
 # Pods in jita's namespaces may only run jita images built and attested by
 # jita's release workflow: SLSA provenance in a Sigstore bundle on GHCR, signed
 # keylessly by the shared container-image workflow for axolotlcloud/jita.
-# Audit until the reports show it passing in the cluster; then set both
-# failureActions to Enforce and the failurePolicy to Fail.
+# Enforced with failurePolicy: Fail now that Kyverno runs HA and the policy
+# reports pass on v1.19.2.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -17,7 +17,7 @@ spec:
     matchConditions:
     - name: jita-namespaces
       expression: request.namespace in ['jita', 'jita-system']
-    failurePolicy: Ignore
+    failurePolicy: Fail
     timeoutSeconds: 30
   rules:
   - name: jita-images-only
@@ -30,7 +30,7 @@ spec:
           - jita
           - jita-system
     validate:
-      failureAction: Audit
+      failureAction: Enforce
       message: Pods in jita's namespaces may only run ghcr.io/axolotlcloud/jita images.
       pattern:
         spec:
@@ -53,7 +53,7 @@ spec:
     - imageReferences:
       - ghcr.io/axolotlcloud/jita*
       type: SigstoreBundle
-      failureAction: Audit
+      failureAction: Enforce
       required: true
       verifyDigest: true
       # The kustomization pins the digest already.
