@@ -1,0 +1,57 @@
+# Customization overlays for the Istio Gateway API controller. Each Gateway
+# references its ConfigMap via spec.infrastructure.parametersRef, so Istio
+# merges these settings into the generated Deployment and creates the
+# PodDisruptionBudget instead of overwriting them.
+#
+# Two replicas spread across three nodes with nodeTaintsPolicy: Honor keeps
+# each gateway on two distinct nodes normally and lets the evicted replica
+# reschedule onto the third node during a single-node drain without blocking.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: axolotl-gateway-config
+  namespace: istio-ingress
+data:
+  deployment: |
+    spec:
+      replicas: 2
+      template:
+        spec:
+          topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            nodeTaintsPolicy: Honor
+            labelSelector:
+              matchLabels:
+                gateway.networking.k8s.io/gateway-name: axolotl
+            matchLabelKeys:
+            - pod-template-hash
+  podDisruptionBudget: |
+    spec:
+      maxUnavailable: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: axolotl-internal-gateway-config
+  namespace: istio-ingress
+data:
+  deployment: |
+    spec:
+      replicas: 2
+      template:
+        spec:
+          topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: kubernetes.io/hostname
+            whenUnsatisfiable: DoNotSchedule
+            nodeTaintsPolicy: Honor
+            labelSelector:
+              matchLabels:
+                gateway.networking.k8s.io/gateway-name: axolotl-internal
+            matchLabelKeys:
+            - pod-template-hash
+  podDisruptionBudget: |
+    spec:
+      maxUnavailable: 1

@@ -10,6 +10,10 @@ spec:
   infrastructure:
     annotations:
       lbipam.cilium.io/ips: 10.0.11.10
+    parametersRef:
+      group: ""
+      kind: ConfigMap
+      name: axolotl-internal-gateway-config
   listeners:
   - name: http
     port: 80
