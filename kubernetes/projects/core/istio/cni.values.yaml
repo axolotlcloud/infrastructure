@@ -23,9 +23,11 @@ cniConfDir: /etc/cni/net.d
 cniConfFileName: ""
 cniNetnsDir: "/var/run/netns"
 
-# If Istio owned CNI config is enabled, defaults to 02-istio-cni.conflist
+# If Istio owned CNI config is enabled, defaults to 02-istio-cni.conflist.
+# Keep Istio's chained config in its own higher-priority file so Cilium
+# rewriting 05-cilium.conflist on boot cannot drop istio-cni from the chain.
 istioOwnedCNIConfigFileName: ""
-istioOwnedCNIConfig: false
+istioOwnedCNIConfig: true
 
 excludeNamespaces:
 - kube-system
@@ -37,7 +39,12 @@ affinity: {}
 daemonSetLabels: {}
 
 # Custom annotations on pod level, if you need them
-podAnnotations: {}
+podAnnotations:
+  # Istio 1.29.2's istio-cni DaemonSet template lacks a ConfigMap checksum
+  # annotation (fixed upstream in istio/istio#61718), so Argo CD will not roll
+  # istio-cni-node when only istio-cni-config changes. Bump this value when
+  # changing ConfigMap-backed settings in this file.
+  config.axolotl.cloud/istio-cni-config-rev: "1"
 
 # Additional labels to apply on the pod level
 podLabels: {}
@@ -74,8 +81,9 @@ ambient:
   reconcileIptablesOnStartup: true
   # If enabled, and ambient is enabled, the CNI agent will always share the network namespace of the host node it is running on
   shareHostNetworkNamespace: false
-  # If enabled, the CNI agent will retry checking if a pod is ambient enabled when there are errors
-  enableAmbientDetectionRetry: false
+  # If enabled, the CNI agent will retry checking if a pod is ambient enabled when there are errors.
+  # Fails closed during transient API server errors at node boot instead of silently skipping ambient enrollment.
+  enableAmbientDetectionRetry: true
 
 repair:
   enabled: true
