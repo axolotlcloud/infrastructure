@@ -23,9 +23,11 @@ cniConfDir: /etc/cni/net.d
 cniConfFileName: ""
 cniNetnsDir: "/var/run/netns"
 
-# If Istio owned CNI config is enabled, defaults to 02-istio-cni.conflist
+# If Istio owned CNI config is enabled, defaults to 02-istio-cni.conflist.
+# Keep Istio's chained config in its own higher-priority file so Cilium
+# rewriting 05-cilium.conflist on boot cannot drop istio-cni from the chain.
 istioOwnedCNIConfigFileName: ""
-istioOwnedCNIConfig: false
+istioOwnedCNIConfig: true
 
 excludeNamespaces:
 - kube-system
@@ -74,8 +76,9 @@ ambient:
   reconcileIptablesOnStartup: true
   # If enabled, and ambient is enabled, the CNI agent will always share the network namespace of the host node it is running on
   shareHostNetworkNamespace: false
-  # If enabled, the CNI agent will retry checking if a pod is ambient enabled when there are errors
-  enableAmbientDetectionRetry: false
+  # If enabled, the CNI agent will retry checking if a pod is ambient enabled when there are errors.
+  # Fails closed during transient API server errors at node boot instead of silently skipping ambient enrollment.
+  enableAmbientDetectionRetry: true
 
 repair:
   enabled: true
