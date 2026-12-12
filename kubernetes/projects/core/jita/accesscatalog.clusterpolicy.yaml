@@ -67,6 +67,7 @@ spec:
             - "*"
             grants:
             - namespace-admin
+            - node-maintainer
             - cluster-admin
           grants:
           - name: secrets-reader
@@ -120,6 +121,13 @@ spec:
                   values:
                   - kube-node-lease
                   - kube-public
+          - name: node-maintainer
+            provider: kubernetes
+            target: None
+            defaultDuration: 30m
+            maxDuration: 2h
+            config:
+              clusterRole: jita-node-maintainer
           - name: cluster-admin
             provider: kubernetes
             target: None
