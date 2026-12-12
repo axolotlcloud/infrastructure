@@ -4,8 +4,8 @@ kind: Kustomization
 # jita's base and web interface. Keep both refs, the image tag and digest, and
 # the jita flake input in nixos/ on the same release.
 resources:
-- https://github.com/axolotlcloud/jita/deploy?ref=v0.2.0
-- https://github.com/axolotlcloud/jita/deploy/web?ref=v0.2.0
+- https://github.com/axolotlcloud/jita/deploy?ref=v0.2.1
+- https://github.com/axolotlcloud/jita/deploy/web?ref=v0.2.1
 - ./accesscatalog.clusterpolicy.yaml
 - ./discord.sealedsecret.yaml
 - ./entra
@@ -18,28 +18,10 @@ resources:
 
 images:
 - name: ghcr.io/axolotlcloud/jita
-  newTag: 0.2.0
-  digest: sha256:8480a7af70a2cb9e732c85ef6780f25e61ad020effe26acab5733018b9ea8307
+  newTag: 0.2.1
+  digest: sha256:7a7f67119f434d94f337617aaca10547dcad953ba18aea57ab9cc70940fd9826
 
 patches:
-# Kubernetes 1.33's CEL has no distinct(). Without it, a caller whose groups
-# or extra values repeat is rejected (fail closed). Remove with jita 0.2.1.
-- target:
-    kind: ValidatingAdmissionPolicy
-    name: jita-accessrequest
-  patch: |
-    - op: test
-      path: /spec/variables/20/name
-      value: userGroupsMap
-    - op: replace
-      path: /spec/variables/20/expression
-      value: "request.userInfo.?groups.orValue([]).transformMapEntry(i, v, {v: true})"
-    - op: test
-      path: /spec/variables/21/name
-      value: userExtraMap
-    - op: replace
-      path: /spec/variables/21/expression
-      value: "request.userInfo.?extra.orValue({}).transformMapEntry(k, vals, {'extra.' + k: vals.transformMapEntry(i, v, {v: true})})"
 # Our grant roles replace the rules of jita's sample roles.
 - path: ./clusterroles.yaml
 - target:
