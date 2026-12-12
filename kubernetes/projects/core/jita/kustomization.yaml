@@ -14,8 +14,12 @@ resources:
 - ./kyverno-cleanup.yaml
 - ./session.sealedsecret.yaml
 - ./verify-image.yaml
-# After sealing the Discord webhook URL, add ./discord.sealedsecret.yaml here
-# and the discord notification in web.config.yaml.
+# For Discord notifications, seal the webhook URL, list
+# ./discord.sealedsecret.yaml here, and enable the discord notification in
+# web.config.yaml:
+#   kubectl create secret generic jita-web-discord -n jita-system \
+#     --from-file=discord-webhook-url=/dev/stdin --dry-run=client -o yaml \
+#     <<<'<webhook URL>' | kubeseal -o yaml > discord.sealedsecret.yaml
 
 images:
 - name: ghcr.io/axolotlcloud/jita

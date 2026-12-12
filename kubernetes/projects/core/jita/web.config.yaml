@@ -19,7 +19,7 @@ clientIPHeader: X-Forwarded-For
 trustedProxies:
 - 10.244.0.0/16
 notifications: []
-# To post to Discord, seal discord.sealedsecret.yaml and use:
+# To post to Discord, seal the webhook URL (see kustomization.yaml) and use:
 # notifications:
 # - type: discord
 #   name: discord
