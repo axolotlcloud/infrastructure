@@ -39,12 +39,7 @@ affinity: {}
 daemonSetLabels: {}
 
 # Custom annotations on pod level, if you need them
-podAnnotations:
-  # Istio 1.29.2's istio-cni DaemonSet template lacks a ConfigMap checksum
-  # annotation (fixed upstream in istio/istio#61718), so Argo CD will not roll
-  # istio-cni-node when only istio-cni-config changes. Bump this value when
-  # changing ConfigMap-backed settings in this file.
-  config.axolotl.cloud/istio-cni-config-rev: "1"
+podAnnotations: {}
 
 # Additional labels to apply on the pod level
 podLabels: {}
