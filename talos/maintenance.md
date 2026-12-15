@@ -186,7 +186,7 @@ ______________________________________________________________________
 
 ### Grant reference
 
-Check `jita grants` before starting to confirm catalog availability. All grants below are defined in `kubernetes/projects/core/jita/accesscatalog.clusterpolicy.yaml`.
+Check `jita grants` before starting to confirm catalog availability. All grants below are defined in `kubernetes/projects/core/jita/accesscatalog.generatingpolicy.yaml`.
 
 | Grant                  | Provider               | Target                           | Default / Max | Approver tier     | Purpose                                                                                       |
 | ---------------------- | ---------------------- | -------------------------------- | ------------- | ----------------- | --------------------------------------------------------------------------------------------- |
