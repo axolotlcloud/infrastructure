@@ -1,0 +1,39 @@
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: immich
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+    orphanDownstreamOnPolicyDelete:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - serviceprincipals.azuread.upbound.io
+      apiVersions:
+      - v1beta2
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - principals
+      - principals/status
+      resourceNames:
+      - immich
+  generate:
+  - template:
+      interpolate: cel
+      value: |
+        apiVersion: v1
+        kind: Secret
+        metadata:
+          name: immich-oidc-config-secret
+          namespace: immich
+        type: Opaque
+        stringData:
+          clientId: (( object.status.atProvider.applicationId ))
+          issuerUrl: https://login.microsoftonline.com/(( object.status.atProvider.applicationTenantId ))/v2.0
