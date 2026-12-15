@@ -13,6 +13,7 @@ resources:
 - ./requester.yaml
 - ./httproute.yaml
 - ./kyverno-cleanup.yaml
+- ./node-maintainer.clusterrole.yaml
 - ./poddisruptionbudgets.yaml
 - ./session.sealedsecret.yaml
 - ./verify-image.yaml
@@ -25,6 +26,21 @@ images:
 patches:
 # Our grant roles replace the rules of jita's sample roles.
 - path: ./clusterroles.yaml
+# Allow jita-controller to bind jita-node-maintainer. The test fails the build
+# if a jita release moves the bind rule.
+- target:
+    kind: ClusterRole
+    name: jita-controller
+  patch: |-
+    - op: test
+      path: /rules/6/resources/0
+      value: clusterroles
+    - op: test
+      path: /rules/6/verbs/0
+      value: bind
+    - op: add
+      path: /rules/6/resourceNames/-
+      value: jita-node-maintainer
 - target:
     kind: Namespace
   patch: |

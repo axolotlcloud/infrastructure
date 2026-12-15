@@ -1,0 +1,41 @@
+# Cluster-scoped grant role for draining nodes during maintenance (kubectl
+# cordon, kubectl drain --ignore-daemonsets --delete-emptydir-data, and kubectl
+# uncordon). Uses pods/eviction instead of pod deletion so PodDisruptionBudgets
+# stay enforced, and grants no access to Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: jita-node-maintainer
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - nodes
+  verbs:
+  - get
+  - list
+  - watch
+  - patch
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+- apiGroups:
+  - ""
+  resources:
+  - pods/eviction
+  verbs:
+  - create
+# kubectl drain's daemonSetFilter fetches the owning DaemonSet even with
+# --ignore-daemonsets to check that the pod is not orphaned.
+- apiGroups:
+  - apps
+  resources:
+  - daemonsets
+  verbs:
+  - get
