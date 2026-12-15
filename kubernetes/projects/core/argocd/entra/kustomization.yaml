@@ -5,7 +5,7 @@ resources:
 - ./admins-dennis.member.yaml
 - ./admins.group.yaml
 - ./application.yaml
-- ./clusterpolicy.yaml
+- ./generatingpolicy.yaml
 - ./password.yaml
 - ./rbac.yaml
 - ./storeconfig.yaml
