@@ -15,6 +15,7 @@ spec:
     generate:
       generateExisting: true
       synchronize: true
+      orphanDownstreamOnPolicyDelete: true
       apiVersion: v1
       kind: Secret
       name: grafana-client
