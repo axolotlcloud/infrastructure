@@ -4,7 +4,7 @@ kind: Kustomization
 resources:
 - ./admin.approle.yaml
 - ./application.yaml
-- ./clusterpolicy.yaml
+- ./generatingpolicy.yaml
 - ./editor.approle.yaml
 - ./grafanaadmin-dennis.roleassignment.yaml
 - ./grafanaadmin.approle.yaml

@@ -1,0 +1,40 @@
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: grafana
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+    orphanDownstreamOnPolicyDelete:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - serviceprincipals.azuread.upbound.io
+      apiVersions:
+      - v1beta2
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - principals
+      - principals/status
+      resourceNames:
+      - grafana
+  generate:
+  - template:
+      interpolate: cel
+      value: |
+        apiVersion: v1
+        kind: Secret
+        metadata:
+          name: grafana-client
+          namespace: grafana
+        type: Opaque
+        stringData:
+          clientId: (( object.status.atProvider.clientId ))
+          authUrl: https://login.microsoftonline.com/(( object.status.atProvider.applicationTenantId ))/oauth2/v2.0/authorize
+          tokenUrl: https://login.microsoftonline.com/(( object.status.atProvider.applicationTenantId ))/oauth2/v2.0/token
