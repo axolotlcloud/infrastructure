@@ -1,0 +1,74 @@
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: argocd
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+    orphanDownstreamOnPolicyDelete:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - applications.azuread.upbound.io
+      apiVersions:
+      - v1beta2
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - applications
+      - applications/status
+      resourceNames:
+      - argocd
+    - apiGroups:
+      - groups.azuread.upbound.io
+      apiVersions:
+      - v1beta2
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - groups
+      - groups/status
+      resourceNames:
+      - argocd-admins
+  generate:
+  - expression: >-
+      object.kind == 'Application' ? generator.Apply('argocd', [{
+        "apiVersion": dyn("v1"),
+        "kind": dyn("Secret"),
+        "metadata": dyn({
+          "name": "argocd-client-id",
+          "namespace": "argocd",
+          "labels": dyn({
+            "app.kubernetes.io/part-of": "argocd"
+          })
+        }),
+        "type": dyn("Opaque"),
+        "stringData": dyn({
+          "attribute.value": object.status.atProvider.clientId
+        })
+      }]) : generator.Apply('argocd', [{
+        "apiVersion": dyn("v1"),
+        "kind": dyn("ConfigMap"),
+        "metadata": dyn({
+          "name": "argocd-rbac-cm",
+          "namespace": "argocd",
+          "annotations": dyn({
+            "argocd.argoproj.io/tracking-id": "argocd:/ConfigMap:argocd/argocd-rbac-cm"
+          }),
+          "labels": dyn({
+            "app.kubernetes.io/name": "argocd-rbac-cm",
+            "app.kubernetes.io/part-of": "argocd"
+          })
+        }),
+        "data": dyn({
+          "policy.default": "role:default",
+          "policy.csv": "g, " + object.status.atProvider.objectId + ", role:admin\np, role:default, *, *, */*, deny\np, role:admin, *, *, */*, allow",
+          "scopes": "[groups, email]"
+        })
+      }])
