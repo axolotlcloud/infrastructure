@@ -288,6 +288,82 @@ resource "routeros_ip_firewall_filter" "rule-0040" {
   comment              = "drop access to clients behind NAT from WAN"
 }
 
+resource "routeros_ip_firewall_addr_list" "oobm-updates" {
+  list    = "OOBM_UPDATES"
+  address = "cdn.sipeed.com"
+  comment = "NanoKVM update host"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-forward-rule-0010" {
+  action            = "accept"
+  chain             = "forward"
+  in_interface_list = routeros_interface_list.netmgmt.name
+  out_interface     = routeros_interface_vlan.oobm.name
+  dst_address       = "10.0.99.0/24"
+  protocol          = "tcp"
+  dst_port          = "443"
+  comment           = "accept HTTPS to OOBM from NETMGMT"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-forward-rule-0020" {
+  action        = "accept"
+  chain         = "forward"
+  in_interface  = routeros_interface_veth.cloudflared.name
+  src_address   = "172.31.255.2"
+  out_interface = routeros_interface_vlan.oobm.name
+  dst_address   = "10.0.99.0/24"
+  protocol      = "tcp"
+  dst_port      = "443"
+  comment       = "accept HTTPS to OOBM from Cloudflare One"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-forward-rule-0030" {
+  action        = "accept"
+  chain         = "forward"
+  in_interface  = routeros_interface_vlan.cluster.name
+  src_address   = "10.0.10.0/24"
+  out_interface = routeros_interface_vlan.oobm.name
+  dst_address   = "10.0.99.0/24"
+  protocol      = "tcp"
+  dst_port      = "443"
+  comment       = "accept HTTPS to OOBM from Kubernetes nodes"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-forward-rule-0040" {
+  action        = "drop"
+  chain         = "forward"
+  out_interface = routeros_interface_vlan.oobm.name
+  comment       = "drop everything else to OOBM"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-forward-rule-0050" {
+  action        = "accept"
+  chain         = "forward"
+  in_interface  = routeros_interface_vlan.oobm.name
+  out_interface = routeros_ip_address.wan.interface
+  protocol      = "udp"
+  dst_port      = "123"
+  comment       = "accept NTP from OOBM to WAN"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-forward-rule-0060" {
+  action           = "accept"
+  chain            = "forward"
+  in_interface     = routeros_interface_vlan.oobm.name
+  out_interface    = routeros_ip_address.wan.interface
+  dst_address_list = routeros_ip_firewall_addr_list.oobm-updates.list
+  protocol         = "tcp"
+  dst_port         = "443"
+  comment          = "accept HTTPS from OOBM to NanoKVM update host"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-forward-rule-0070" {
+  action       = "drop"
+  chain        = "forward"
+  in_interface = routeros_interface_vlan.oobm.name
+  comment      = "drop everything else from OOBM"
+}
+
 resource "routeros_ip_firewall_filter" "wan-input-rule-0010" {
   action           = "accept"
   chain            = "input"
@@ -323,6 +399,71 @@ resource "routeros_ip_firewall_filter" "wan-input-rule-0040" {
   chain        = "input"
   in_interface = routeros_ip_address.wan.interface
   comment      = "drop everything else"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-input-rule-0010" {
+  action       = "accept"
+  chain        = "input"
+  in_interface = routeros_interface_vlan.oobm.name
+  dst_address  = "10.0.99.1"
+  protocol     = "udp"
+  dst_port     = "53"
+  comment      = "accept DNS (UDP) from OOBM"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-input-rule-0020" {
+  action       = "accept"
+  chain        = "input"
+  in_interface = routeros_interface_vlan.oobm.name
+  dst_address  = "10.0.99.1"
+  protocol     = "tcp"
+  dst_port     = "53"
+  comment      = "accept DNS (TCP) from OOBM"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-input-rule-0030" {
+  action       = "accept"
+  chain        = "input"
+  in_interface = routeros_interface_vlan.oobm.name
+  protocol     = "udp"
+  src_port     = "68"
+  dst_port     = "67"
+  comment      = "accept DHCP from OOBM"
+}
+
+resource "routeros_ip_firewall_filter" "oobm-input-rule-0040" {
+  action       = "drop"
+  chain        = "input"
+  in_interface = routeros_interface_vlan.oobm.name
+  comment      = "drop everything else from OOBM"
+}
+
+# Keep firewall filter rules in evaluation order across applies, since OpenTofu
+# creates independent filter resources concurrently.
+resource "routeros_move_items" "firewall-filter" {
+  resource_path = "/ip/firewall/filter"
+  sequence = [
+    routeros_ip_firewall_filter.rule-0010.id,
+    routeros_ip_firewall_filter.rule-0020.id,
+    routeros_ip_firewall_filter.rule-0030.id,
+    routeros_ip_firewall_filter.rule-0040.id,
+    routeros_ip_firewall_filter.oobm-forward-rule-0010.id,
+    routeros_ip_firewall_filter.oobm-forward-rule-0020.id,
+    routeros_ip_firewall_filter.oobm-forward-rule-0030.id,
+    routeros_ip_firewall_filter.oobm-forward-rule-0040.id,
+    routeros_ip_firewall_filter.oobm-forward-rule-0050.id,
+    routeros_ip_firewall_filter.oobm-forward-rule-0060.id,
+    routeros_ip_firewall_filter.oobm-forward-rule-0070.id,
+    routeros_ip_firewall_filter.wan-input-rule-0010.id,
+    routeros_ip_firewall_filter.wan-input-rule-0020.id,
+    routeros_ip_firewall_filter.wan-input-rule-0030.id,
+    routeros_ip_firewall_filter.wan-input-rule-0031.id,
+    routeros_ip_firewall_filter.wan-input-rule-0040.id,
+    routeros_ip_firewall_filter.oobm-input-rule-0010.id,
+    routeros_ip_firewall_filter.oobm-input-rule-0020.id,
+    routeros_ip_firewall_filter.oobm-input-rule-0030.id,
+    routeros_ip_firewall_filter.oobm-input-rule-0040.id,
+  ]
 }
 
 resource "routeros_interface_list" "netmgmt" {
