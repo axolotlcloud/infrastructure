@@ -34,6 +34,16 @@ spec:
     - ports:
       - port: "6443"
         protocol: TCP
+  # Talos API on the cluster nodes (10.0.10.10-12), for short-lived os:reader
+  # talosctl diagnostics. Cilium assigns cluster node IPs the host and
+  # remote-node identities rather than matching them with toCIDR.
+  - toEntities:
+    - host
+    - remote-node
+    toPorts:
+    - ports:
+      - port: "50000"
+        protocol: TCP
   # RouterOS REST APIs on the router and switch, for a read-only RouterOS user.
   - toCIDR:
     - 10.0.0.1/32

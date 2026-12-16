@@ -1,0 +1,32 @@
+# Scope credential delivery to the devbox namespace and mount persistent storage
+# for Tier 2 etcd snapshots. Use Recreate strategy so rollouts do not deadlock
+# on the ReadWriteOnce snapshot volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jita-talos-provider
+  namespace: jita-system
+spec:
+  strategy:
+    type: Recreate
+  template:
+    spec:
+      containers:
+      - name: manager
+        args:
+        - --provider=talos
+        - --sync-catalog-status=false
+        - --namespace=jita
+        - --talos-credential-namespaces=devbox
+        - --talos-etcd-snapshot-dir=/var/lib/jita-talos-provider/etcd-snapshots
+        - --leader-elect=true
+        - --leader-election-namespace=jita-system
+        - --health-probe-bind-address=:8081
+        - --metrics-bind-address=0
+        volumeMounts:
+        - name: etcd-snapshots
+          mountPath: /var/lib/jita-talos-provider/etcd-snapshots
+      volumes:
+      - name: etcd-snapshots
+        persistentVolumeClaim:
+          claimName: jita-talos-etcd-snapshots

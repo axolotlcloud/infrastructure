@@ -20,7 +20,10 @@ Roles (default and maximum duration):
   secrets-reader    namespace  30m  2h
   pod-operator      namespace  30m  4h
   pod-exec          namespace  30m  2h
+  cnpg-backup       namespace  15m  1h
+  devbox-migrate    namespace  15m  1h
   namespace-admin   namespace  1h   4h
+  node-maintainer   cluster    30m  2h
   cluster-admin     cluster    15m  1h
 
 Durations are whole minutes or hours, such as 45m or 2h. Roles can't be granted
@@ -40,7 +43,10 @@ catalog() {
     secrets-reader) echo "jita-secrets-reader namespace 30m 2h" ;;
     pod-operator) echo "jita-pod-operator namespace 30m 4h" ;;
     pod-exec) echo "jita-pod-exec namespace 30m 2h" ;;
+    cnpg-backup) echo "jita-cnpg-backup namespace 15m 1h" ;;
+    devbox-migrate) echo "jita-devbox-migrate namespace 15m 1h" ;;
     namespace-admin) echo "admin namespace 1h 4h" ;;
+    node-maintainer) echo "jita-node-maintainer cluster 30m 2h" ;;
     cluster-admin) echo "cluster-admin cluster 15m 1h" ;;
     *) return 1 ;;
   esac
@@ -121,12 +127,12 @@ grant() {
         if seconds "$1" >/dev/null; then
           duration=$1
         else
-          echo "Ignoring namespace '$1' for cluster-admin." >&2
+          echo "Ignoring namespace '$1' for $role." >&2
         fi
         reason=$2
         ;;
       3)
-        echo "Ignoring namespace '$1' for cluster-admin." >&2
+        echo "Ignoring namespace '$1' for $role." >&2
         duration=$2 reason=$3
         ;;
       *) die "too many arguments" ;;
@@ -141,6 +147,8 @@ grant() {
     [[ $namespace =~ $ns_re ]] || die "invalid namespace '$namespace'"
     [[ $forbidden_namespaces != *" $namespace "* ]] ||
       die "roles can't be granted in the $namespace namespace"
+    [[ $role != devbox-migrate || $namespace == devbox ]] ||
+      die "devbox-migrate can only be granted in the devbox namespace"
   fi
 
   local requested limit

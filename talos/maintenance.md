@@ -1,0 +1,720 @@
+# Talos maintenance runbook (devbox agents)
+
+This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.3.0`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
+
+`kubectl` on `devbox` is read-only. Every mutating Kubernetes or Talos action requires a time-limited `jita` grant approved by the user.
+
+## Cluster layout and provider boundary
+
+Axolotl Cloud runs three hyperconverged bare-metal control-plane nodes (`allowSchedulingOnControlPlanes: true`), each running `etcd`, Kubernetes control-plane static pods, and three Rook Ceph OSDs:
+
+| Node        | IP           | Role                           |
+| ----------- | ------------ | ------------------------------ |
+| `axolotl-0` | `10.0.10.10` | Control plane, etcd, Ceph OSDs |
+| `axolotl-1` | `10.0.10.11` | Control plane, etcd, Ceph OSDs |
+| `axolotl-2` | `10.0.10.12` | Control plane, etcd, Ceph OSDs |
+
+- **Current baseline:** Talos `v1.10.9`, Kubernetes `v1.33.2`, Secure Boot (`systemd-boot` UKIs), TPM2-bound LUKS2 encryption on `STATE` and `EPHEMERAL`, CNI `none` (Cilium), and `kube-proxy` disabled.
+- **Pinned Image Factory schematic:** `factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:<tag>`.
+- **Talos provider two-tier boundary:**
+  - **Tier 1 (`mode: cert`):** Mints short-lived Ed25519 client certificates signed by `jita-system/jita-talos-ca` for `os:reader` only, delivered via `Secret` into namespace `devbox` (`--talos-credential-namespaces=devbox`). `os:admin`, `os:impersonator`, `os:etcd:backup`, and `os:operator` are rejected by the provider. `target: Required` only sets client defaults (`Default node (cluster-wide)`), not a single-node security boundary, because Talos `apid` forwards RPCs across nodes.
+  - **Tier 2 (`mode: controller`):** Runs privileged operations (`EtcdSnapshot`, `Reboot`, `UpgradeOS`, `UpgradeK8s`, and `ClearFence`) inside `jita-talos-provider` in `jita-system` from immutable `TalosUpgrade` objects (`jita.axolotl.cloud/v1alpha1`, short name `tu`) in namespace `jita`. Etcd snapshots are written atomically with mode `0600` to `/var/lib/jita-talos-provider/etcd-snapshots` (backed by the `jita-talos-etcd-snapshots` PVC on `rook-ceph-block`). No `os:admin`, `os:operator`, or `os:etcd:backup` certificate or raw etcd snapshot is ever delivered to `devbox`.
+- **Break-glass access:** Full `os:admin` access and NanoKVM out-of-band console access (VLAN 199) remain on a maintainer's workstation, unreachable from `devbox`.
+- **Checkpointing:** Store maintenance state or logs under `/home`, never `/tmp`. `/tmp` is an ephemeral `emptyDisk` that is wiped if `devbox` restarts.
+
+### Operational prerequisites and current limits
+
+- **Talos OS server CA (`ca.crt`):** `kubernetes/projects/core/jita/talos-ca.sealedsecret.yaml` currently seals only `tls.crt` and `tls.key` (the dedicated jita client signing CA). Before running Stage 1 or any Talos operation, a maintainer must merge the public Talos OS root CA (`ca.crt`, which signs `apid`'s server certificates) into `jita-system/jita-talos-ca` (or configure `config.serverCA` on the Talos grants) so `talosctl` and `jita-talos-provider` can verify `apid`'s TLS chain.
+- **Live `UpgradeK8s` (`dryRun: false`):** `jita-talos-provider` currently has only the read-only `kube-system` inspection RBAC (`jita-talos-provider-k8s-inspect`) shipped by jita. `UpgradeK8s` dry runs (`dryRun: true`) work as deployed; live `UpgradeK8s` (`dryRun: false`) fails closed at `SelfSubjectAccessReview` preflight until least-privilege manifest-sync RBAC is added.
+- **`Rollback` unavailable in `v0.3.0`:** Controller-managed `Rollback` is not part of `jita v0.3.0` (unreleased PR #22). Do not create `Rollback` `TalosUpgrade` objects until jita's next release is deployed and a `talos-rollback` grant is added to the catalog.
+
+______________________________________________________________________
+
+## 1. Preflight checks (read-only)
+
+Run all preflight checks before requesting any mutating grant. Everything except the Talos `os:reader` check runs with `devbox`'s standing read-only Kubernetes access.
+
+### 1.1 Kubernetes nodes, API health, CSRs, and `devbox` placement
+
+```sh
+kubectl get nodes -o wide
+kubectl get --raw /readyz?verbose
+kubectl get csr
+kubectl -n devbox get vmi devbox -o wide
+kubectl -n jita get talosupgrades
+```
+
+Verify:
+
+- All three nodes (`axolotl-0`, `axolotl-1`, `axolotl-2`) are `Ready`, schedulable, and on the same expected `OS-IMAGE` and Kubernetes `VERSION`.
+- `/readyz?verbose` ends with `readyz check passed`.
+- Zero CSRs are `Pending`.
+- `vmi/devbox` is `Running` with `READY=True` and `LIVE-MIGRATABLE=True`. Record its current `NODENAME` so that node is scheduled last in any rolling pass.
+- No `TalosUpgrade` in `jita` is active (`WaitingForApproval`, `Authorized`, `Running`) or holding an uncleared `jita.axolotl.cloud/talos-upgrade-fence` finalizer.
+
+Check Cilium BGP peering and available node memory through Kubernetes and the Prometheus proxy:
+
+```sh
+kubectl get ciliumbgpnodeconfigs -o custom-columns='NODE:.metadata.name,PEERS:.status.bgpInstances[0].peers[*].peeringState,ADV:.status.bgpInstances[0].peers[*].families[*].advertised'
+kubectl get --raw '/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=cilium_bgp_control_plane_session_state'
+kubectl get --raw '/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=node_memory_MemAvailable_bytes/1073741824'
+```
+
+Verify all three nodes have `peeringState: established` (`cilium_bgp_control_plane_session_state == 1`), `5` advertised routes each, and at least `15 GiB` of available memory per node.
+
+### 1.2 Talos and `etcd` via `talos-cluster-reader`
+
+Prometheus does not scrape `etcd` directly on Axolotl Cloud, so `etcd` peer health must be checked through Talos `os:reader`:
+
+```sh
+jita run --allow-credential-env=TALOSCONFIG talos-cluster-reader 15m "Preflight Talos and etcd health checks" -- bash -euo pipefail -c '
+  NODES="10.0.10.10,10.0.10.11,10.0.10.12"
+  talosctl -n "$NODES" version
+  talosctl -n "$NODES" services
+  talosctl -n "$NODES" etcd status
+  talosctl -n 10.0.10.10 etcd members
+  talosctl -n "$NODES" etcd alarm list
+'
+```
+
+Verify:
+
+- All three nodes report the expected Talos version and `Healthy` services (`apid`, `etcd`, `kubelet`, `machined`, `trustd`, `udevd`).
+- `etcd members` shows three voting members (`axolotl-0`, `axolotl-1`, `axolotl-2`), all `etcd status` outputs agree on the same leader and member list, and `etcd alarm list` returns no alarms.
+- Do not run `talosctl health` with `os:reader`. In Talos `v1.10`, `ClusterService/HealthCheck` forwards the caller's role to `/machine.MachineService/Kubeconfig` and fails mid-stream with `PermissionDenied` without `os:admin`.
+
+### 1.3 Ceph health
+
+```sh
+kubectl -n rook-ceph get cephcluster rook-ceph
+kubectl -n rook-ceph get pdb
+for q in \
+  'ceph_health_status' \
+  'sum(ceph_osd_up)' \
+  'sum(ceph_osd_in)' \
+  'sum(ceph_mon_quorum_status)' \
+  'sum(ceph_pg_total-ceph_pg_clean)' \
+  'sum(ceph_pg_total-ceph_pg_active)' \
+  'count(ceph_mgr_status==1)'; do
+  echo "=== $q ==="
+  kubectl get --raw "/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=$q"
+  echo
+done
+```
+
+Verify:
+
+- `CephCluster/rook-ceph` is `Ready` and `HEALTH_OK` (`ceph_health_status == 0`).
+- `9` OSDs up and `9` OSDs in.
+- `3` mons in quorum (`a`, `b`, `c`).
+- `0` unclean PGs and `0` inactive PGs.
+- `1` active mgr (with standby Ready).
+- Zero temporary `rook-ceph-osd-host-*` PDBs in `rook-ceph`.
+
+### 1.4 CloudNativePG (CNPG) databases
+
+```sh
+kubectl get clusters.postgresql.cnpg.io -A
+kubectl get pods -A -l cnpg.io/instanceRole=primary -o wide
+kubectl get backups.postgresql.cnpg.io -A
+```
+
+Verify:
+
+- All six clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) show `INSTANCES=1`, `READY=1`, `STATUS=Cluster in healthy state`, and `ContinuousArchiving=True` (inspect with `kubectl get clusters.postgresql.cnpg.io -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"\t"}{.status.conditions[?(@.type=="ContinuousArchiving")].status}{"\n"}{end}'`).
+- Recent scheduled backups are `completed`.
+- Record which node currently hosts each `postgres-1` primary pod.
+
+### 1.5 Argo CD
+
+```sh
+kubectl -n argocd get applications.argoproj.io
+```
+
+Always use the full resource name `applications.argoproj.io`; bare `applications` resolves to Crossplane's Entra ID CRD. Verify every application is `Synced` and `Healthy`.
+
+### 1.6 Ambient mesh enrollment and HA control-plane checks
+
+```sh
+kubectl -n istio-system get deploy,ds
+kubectl -n istio-ingress get deploy
+kubectl -n kyverno get deploy kyverno-admission-controller
+kubectl -n jita-system get deploy
+```
+
+Verify:
+
+- `istiod-1-29-2` (`2/2`), `istio-cni-node` (`3/3`), `ztunnel` (`3/3`), `axolotl-istio` (`2/2`), `axolotl-internal-istio-internal` (`2/2`), `kyverno-admission-controller` (`3/3`), `jita-controller` (`3/3`), `jita-web` (`3/3`), and `jita-talos-provider` (`1/1`) are all healthy.
+- Run the ambient mesh enrollment check on all three nodes:
+
+```sh
+for pod in $(kubectl -n istio-system get pods -l k8s-app=istio-cni-node -o jsonpath='{.items[*].metadata.name}'); do
+  echo "=== $pod ==="
+  kubectl -n istio-system logs "$pod" | grep 'does not appear to have any assigned IPs' || true
+done
+
+for pod in $(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.items[*].metadata.name}'); do
+  echo "=== $pod ==="
+  kubectl -n istio-system logs "$pod" --since=3m | grep ':15008' | grep 'Connection refused' || true
+done
+```
+
+Any pod logged with `does not appear to have any assigned IPs` and no subsequent `name=<pod>` line (`adding pod to the mesh` or `as part of snapshot`), or any live pod IP receiving `:15008` `Connection refused` in `ztunnel`, is black-holed and must be resolved before starting maintenance. (Ignore `hostNetwork: true` DaemonSets such as `node-exporter`, `csi-cephfsplugin`, and `csi-rbdplugin`, which log `can't find netns` and are not meshed, and ignore stale IPs that no longer belong to a live pod.)
+
+______________________________________________________________________
+
+## 2. Exact `jita` requests per step
+
+### Grant reference
+
+Check `jita grants` before starting to confirm catalog availability. All grants below are defined in `kubernetes/projects/core/jita/accesscatalog.clusterpolicy.yaml`.
+
+| Grant                  | Provider               | Target                           | Default / Max | Approver tier     | Purpose                                                                                       |
+| ---------------------- | ---------------------- | -------------------------------- | ------------- | ----------------- | --------------------------------------------------------------------------------------------- |
+| `pod-exec`             | `kubernetes`           | Namespace (`rook-ceph`)          | `30m` / `2h`  | `approvers`       | Run `ceph` commands in `deploy/rook-ceph-tools`                                               |
+| `pod-operator`         | `kubernetes`           | Namespace (everyday)             | `30m` / `4h`  | `approvers`       | Delete CNPG `postgres-1` pods before drain; restart black-holed pods                          |
+| `cnpg-backup`          | `kubernetes`           | Namespace (everyday)             | `15m` / `1h`  | `approvers`       | Create manual CNPG `Backup` objects                                                           |
+| `devbox-migrate`       | `kubernetes`           | Namespace (`devbox` only)        | `15m` / `1h`  | `approvers`       | Create `VirtualMachineInstanceMigration` for `vmi/devbox` only                                |
+| `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`) | `1h` / `4h`   | `admin-approvers` | Restart pods in `sensitive` namespaces (e.g., `argocd`)                                       |
+| `node-maintainer`      | `kubernetes`           | None                             | `30m` / `2h`  | `admin-approvers` | `kubectl cordon`, `kubectl drain`, and `kubectl uncordon` (uses `pods/eviction`, honors PDBs) |
+| `talos-cluster-reader` | `talos` (`cert`)       | None                             | `15m` / `30m` | `approvers`       | `os:reader` diagnostics (`version`, `services`, `etcd status/members`, `dmesg`)               |
+| `talos-etcd-snapshot`  | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Controller-managed single-node `EtcdSnapshot`                                                 |
+| `talos-reboot`         | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `1h`  | `admin-approvers` | Controller-managed single-node `Reboot` (`default` or `powercycle`)                           |
+| `talos-upgrade-os`     | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed single-node `UpgradeOS` (pinned Secure Boot schematic, `maxMinorStep: 1`)  |
+| `talos-upgrade-k8s`    | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed `UpgradeK8s` (`dryRun: true` only until manifest-sync RBAC is added)       |
+| `talos-clear-fence`    | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Human-approved `ClearFence` to release a held dispatch fence                                  |
+
+`admin-approvers` requires a fresh Entra ID sign-in (`auth_time` within 5 minutes). `talos-rollback` is not deployed yet (`Rollback` is unavailable in `jita v0.3.0`).
+
+### Tier 2 `TalosUpgrade` request pattern
+
+Every controller-mode Talos operation follows the same four steps:
+
+1. Fetch the `devbox` `ServiceAccount` UID (must match `request.userInfo.uid` at admission):
+   ```sh
+   REQ_UID=$(kubectl auth whoami -o jsonpath='{.status.userInfo.uid}')
+   ```
+2. Create an immutable `TalosUpgrade` in namespace `jita` (with `spec.requester`, `spec.requesterUID`, `spec.operation`, `spec.nodes` as required, and the matching operation block; never set `metadata.ownerReferences`) and read its UID:
+   ```sh
+   TU_UID=$(kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.uid}')
+   ```
+3. Request the matching controller-mode grant pinning `"${TU_NAME}@${TU_UID}"`:
+   ```sh
+   jita request <grant> "${TU_NAME}@${TU_UID}" <duration> "<reason>"
+   ```
+   For `ClearFence`, `jita-talos-provider` automatically gathers read-only evidence (`status.clearFence`) while the `AccessRequest` is `Pending`. `jita-web` blocks approval until that evidence is populated and binds it into `planDigest`.
+4. Wait for `TalosUpgrade.status.phase` to reach a terminal state (`Succeeded`, `Failed`, or `Cancelled`), then release the `AccessRequest`:
+   ```sh
+   kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.status.phase}{"\t"}{.status.message}{"\n"}'
+   jita release <request-name>
+   ```
+
+Do not release an active Tier 2 `AccessRequest` while `TalosUpgrade` is `Running` unless deliberately aborting. Releasing early cancels the controller and, if a mutating RPC was already dispatched, leaves an active dispatch fence requiring `ClearFence`.
+
+______________________________________________________________________
+
+### 2.1 `os:reader` diagnostics
+
+Use `jita run` so `jita` writes the short-lived `talosconfig` to a `0600` file in a `0700` temporary directory, wipes it on exit, and releases the grant automatically. Pass `--allow-credential-env=TALOSCONFIG` to export `TALOSCONFIG`, or pass `--talosconfig "$JITA_CREDENTIAL_FILE"` to `talosctl`.
+
+- **Grant:** `talos-cluster-reader`
+- **Duration:** `15m` (increase to `30m` only if actively troubleshooting)
+- **Reason:** `"Read-only Talos and etcd diagnostics on axolotl-0, axolotl-1, and axolotl-2"`
+
+```sh
+jita run --allow-credential-env=TALOSCONFIG talos-cluster-reader 15m \
+  "Read-only Talos and etcd diagnostics on axolotl-0, axolotl-1, and axolotl-2" -- \
+  talosctl -n 10.0.10.10,10.0.10.11,10.0.10.12 etcd status
+```
+
+Useful read-only commands under `os:reader`: `version`, `services`, `etcd status`, `etcd members`, `etcd alarm list`, `dmesg`, `logs <service>`, `time`, and `get <NonSensitive-resource>`. Do not run `talosctl health` (fails on `Kubeconfig` with `PermissionDenied`).
+
+______________________________________________________________________
+
+### 2.2 `etcd` snapshot
+
+Always take a fresh `etcd` snapshot before a Talos OS upgrade or a live Kubernetes upgrade. `EtcdSnapshot` takes exactly one control-plane node and writes an atomic `0600` file inside `/var/lib/jita-talos-provider/etcd-snapshots` (the `jita-talos-etcd-snapshots` PVC in `jita-system`, capped at `2 GiB`). Raw snapshot bytes are never returned to `devbox`.
+
+- **Grant:** `talos-etcd-snapshot`
+- **Target:** `"${TU_NAME}@${TU_UID}"`
+- **Duration:** `15m`
+- **Reason:** `"Pre-maintenance etcd snapshot from axolotl-0"`
+
+```sh
+REQ_UID=$(kubectl auth whoami -o jsonpath='{.status.userInfo.uid}')
+TU_NAME="etcd-snapshot-$(date -u +%Y%m%d-%H%M%S)"
+kubectl create -f - <<EOF
+apiVersion: jita.axolotl.cloud/v1alpha1
+kind: TalosUpgrade
+metadata:
+  name: ${TU_NAME}
+  namespace: jita
+spec:
+  requester:
+    namespace: devbox
+    name: devbox
+  requesterUID: ${REQ_UID}
+  operation: EtcdSnapshot
+  nodes:
+    - axolotl-0
+  etcdSnapshot: {}
+EOF
+
+TU_UID=$(kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.uid}')
+jita request talos-etcd-snapshot "${TU_NAME}@${TU_UID}" 15m \
+  "Pre-maintenance etcd snapshot from axolotl-0"
+```
+
+Wait until `status.phase == Succeeded`, verify `status.etcdSnapshot` reports `node`, non-zero `sizeBytes`, `sha256`, and `fileName`, confirm `metadata.finalizers` no longer contains `jita.axolotl.cloud/talos-upgrade-fence`, and release the `AccessRequest`:
+
+```sh
+kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.status.phase}{"\t"}{.status.etcdSnapshot}{"\n"}'
+jita release <request-name>
+```
+
+Maintainers can copy snapshots off-cluster and prune old files from the `jita-talos-etcd-snapshots` PVC in `jita-system`.
+
+______________________________________________________________________
+
+### 2.3 Single-node reboot
+
+`TalosUpgrade` `Reboot` calls `MachineService/Reboot` directly and does **not** cordon or drain Kubernetes nodes. Always prepare Ceph, move `devbox` if needed, cordon, delete CNPG primary pods on the target node, and drain with `node-maintainer` before rebooting.
+
+Set `NODE` (e.g., `axolotl-2`) and `MODE` (`default` uses `kexec` when possible; `powercycle` performs a full UEFI/POST reset and is allowed by `talos-reboot`).
+
+#### Step 1: Migrate `devbox` (only if `vmi/devbox` runs on `NODE`)
+
+Check `kubectl -n devbox get vmi devbox -o jsonpath='{.status.nodeName}'`. If it equals `NODE`, migrate `devbox` explicitly before cordoning `NODE` using `devbox-migrate` (which is restricted to creating `VirtualMachineInstanceMigration` objects for `vmi/devbox` in namespace `devbox`).
+
+- **Grant:** `devbox-migrate`
+- **Target:** `devbox`
+- **Duration:** `15m`
+- **Reason:** `"Live-migrate devbox off <NODE> before reboot"`
+
+```sh
+jita run devbox-migrate devbox 15m "Live-migrate devbox off ${NODE} before reboot" -- \
+  kubectl -n devbox create -f - <<EOF
+apiVersion: kubevirt.io/v1
+kind: VirtualMachineInstanceMigration
+metadata:
+  generateName: devbox-migrate-
+  namespace: devbox
+spec:
+  vmiName: devbox
+EOF
+```
+
+Wait for the `VirtualMachineInstanceMigration` to reach `Succeeded`, and verify `vmi/devbox` reports `status.nodeName != ${NODE}` with `Ready=True`, `LiveMigratable=True`, and `AgentConnected=True`. (If the migration fails or exceeds 10 minutes, stop and ask the user.)
+
+#### Step 2: Ceph maintenance prep
+
+Turn off the Ceph balancer and set `noout`. Leaving the balancer on during a node reboot caused ~300 GiB of reshuffling in prior maintenance, and Rook's per-host `noout` expires after `osdMaintenanceTimeout: 30` minutes.
+
+- **Grant:** `pod-exec`
+- **Target:** `rook-ceph`
+- **Duration:** `15m`
+- **Reason:** `"Disable Ceph balancer and set noout before rebooting <NODE>"`
+
+```sh
+jita run pod-exec rook-ceph 15m \
+  "Disable Ceph balancer and set noout before rebooting ${NODE}" -- \
+  bash -euo pipefail -c '
+    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
+    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph balancer off
+    kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd set noout
+  '
+```
+
+#### Step 3: Cordon, delete CNPG primaries on `NODE`, and drain
+
+All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run single-instance primaries with a `PodDisruptionBudget` (`minAvailable: 1`, `ALLOWED DISRUPTIONS: 0`) that blocks `kubectl drain`. None of those namespaces are `protected` or `sensitive`, so `pod-operator` covers them.
+
+1. Request `node-maintainer` and cordon `NODE`:
+   - **Grant:** `node-maintainer`
+   - **Duration:** `30m`
+   - **Reason:** `"Cordon and drain <NODE> before reboot"`
+   ```sh
+   jita request node-maintainer 30m "Cordon and drain ${NODE} before reboot"
+   kubectl cordon "${NODE}"
+   ```
+2. Find any CNPG primary pods scheduled on `NODE`:
+   ```sh
+   kubectl get pods -A -l cnpg.io/instanceRole=primary --field-selector "spec.nodeName=${NODE}" -o custom-columns='NS:.metadata.namespace,POD:.metadata.name' --no-headers
+   ```
+   For each namespace returned, delete its `postgres-1` pod with `pod-operator` and wait for the replacement pod to reschedule on another node and reach `Cluster in healthy state`:
+   - **Grant:** `pod-operator`
+   - **Target:** `<cnpg-namespace>`
+   - **Duration:** `15m`
+   - **Reason:** `"Delete single-instance CNPG primary on <NODE> before drain"`
+   ```sh
+   jita run pod-operator <cnpg-namespace> 15m \
+     "Delete single-instance CNPG primary on ${NODE} before drain" -- \
+     kubectl -n <cnpg-namespace> delete pod postgres-1
+   ```
+3. Run a normal drain using the active `node-maintainer` grant. Never pass `--disable-eviction`, because that bypasses Rook's OSD PDBs:
+   ```sh
+   kubectl drain "${NODE}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
+   ```
+   Verify all non-DaemonSet pods have left `NODE` (three-replica hard anti-affinity pods may sit `Pending` until uncordon). Release `node-maintainer` with `jita release <request-name>`.
+
+#### Step 4: Reboot `NODE` via `TalosUpgrade`
+
+- **Grant:** `talos-reboot`
+- **Target:** `"${TU_NAME}@${TU_UID}"`
+- **Duration:** `30m`
+- **Reason:** `"Reboot <NODE> (<MODE>)"`
+
+```sh
+REQ_UID=$(kubectl auth whoami -o jsonpath='{.status.userInfo.uid}')
+TU_NAME="reboot-${NODE}-$(date -u +%Y%m%d-%H%M%S)"
+kubectl create -f - <<EOF
+apiVersion: jita.axolotl.cloud/v1alpha1
+kind: TalosUpgrade
+metadata:
+  name: ${TU_NAME}
+  namespace: jita
+spec:
+  requester:
+    namespace: devbox
+    name: devbox
+  requesterUID: ${REQ_UID}
+  operation: Reboot
+  nodes:
+    - ${NODE}
+  reboot:
+    mode: ${MODE}
+EOF
+
+TU_UID=$(kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.uid}')
+jita request talos-reboot "${TU_NAME}@${TU_UID}" 30m "Reboot ${NODE} (${MODE})"
+```
+
+Wait until `TalosUpgrade` reaches `Succeeded` (the controller verifies a new boot ID on the same node identity, healthy Talos services, etcd quorum, and Kubernetes node `Ready`), then run `jita release <request-name>`.
+
+#### Step 5: Uncordon, verify, and restore Ceph
+
+1. Uncordon `NODE`:
+   - **Grant:** `node-maintainer`
+   - **Duration:** `15m`
+   - **Reason:** `"Uncordon <NODE> after reboot"`
+   ```sh
+   jita run node-maintainer 15m "Uncordon ${NODE} after reboot" -- kubectl uncordon "${NODE}"
+   ```
+2. Run the between-node checks in Section 3 (ambient mesh, BGP, CSI/Loki, 3-replica workloads, CNPG, Argo CD, and `etcd`).
+3. Unset Ceph `noout`, wait for 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs, run `ceph mgr fail` if RGW pods restarted on `NODE`, and re-enable the Ceph balancer (skip `ceph balancer on` only if another node is immediately next in a rolling pass):
+   - **Grant:** `pod-exec`
+   - **Target:** `rook-ceph`
+   - **Duration:** `15m`
+   - **Reason:** `"Unset Ceph noout and re-enable balancer after <NODE> reboot"`
+   ```sh
+   jita run pod-exec rook-ceph 15m \
+     "Unset Ceph noout and re-enable balancer after ${NODE} reboot" -- \
+     bash -euo pipefail -c '
+       kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd unset noout
+       kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
+     '
+   ```
+   Once Prometheus confirms `sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`, and `kubectl -n rook-ceph get pdb` shows no `rook-ceph-osd-host-*` PDBs, run `ceph balancer on` (and `ceph mgr fail` if active mgr logs report stale RGW IPs).
+
+______________________________________________________________________
+
+### 2.4 Talos OS upgrade (one node at a time)
+
+Rules for rolling Talos OS upgrades:
+
+- Upgrade Talos OS and Kubernetes in separate passes. Finish all three nodes on the target Talos version and confirm full cluster health before starting `UpgradeK8s`.
+- Step at most one minor version at a time (e.g., `v1.10.x` to `v1.11.x`; enforced by `maxMinorStep: 1`). Confirm `talos/controlplane-patch-x.yaml` preserves `/etc/cri/conf.d/20-customization.part` (`device_ownership_from_security_context = true`) if machine configs are updated.
+- Create one `TalosUpgrade` per node (`nodes: [<node>]`) so each node gets its own human approval and full drain, uncordon, Ceph, and ambient-mesh gate between nodes.
+- Order the nodes with the two non-`devbox` nodes first and `devbox`'s host node last (live-migrating `devbox` off that node before cordoning it).
+
+#### Before the first node
+
+1. Complete Section 1 preflight checks.
+2. Take a fresh `EtcdSnapshot` (Section 2.2).
+3. Run Ceph prep once (`pod-exec` in `rook-ceph`, `15m`, `"Disable Ceph balancer and set noout before rolling Talos OS upgrade"`): `ceph balancer off` and `ceph osd set noout`.
+
+#### Repeat for each node `NODE`
+
+1. If `vmi/devbox` is on `NODE`, live-migrate it off `NODE` first using `devbox-migrate` (Section 2.3, Step 1).
+2. Cordon `NODE` with `node-maintainer` (`30m`, `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`), delete any CNPG `postgres-1` pods on `NODE` with `pod-operator` (`15m` per affected namespace), drain `NODE` without `--disable-eviction`, and release `node-maintainer`.
+   - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining avoids hanging on single-instance CNPG PDBs.
+3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, and etcd quorum):
+   - **Grant:** `talos-upgrade-os`
+   - **Target:** `"${TU_NAME}@${TU_UID}"`
+   - **Duration:** `45m`
+   - **Reason:** `"Upgrade Talos OS on <NODE> to <TARGET_TAG>"`
+   ```sh
+   REQ_UID=$(kubectl auth whoami -o jsonpath='{.status.userInfo.uid}')
+   IMAGE="factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:${TARGET_TAG}"
+   TU_NAME="upgrade-os-${NODE}-$(date -u +%Y%m%d-%H%M%S)"
+   kubectl create -f - <<EOF
+   apiVersion: jita.axolotl.cloud/v1alpha1
+   kind: TalosUpgrade
+   metadata:
+     name: ${TU_NAME}
+     namespace: jita
+   spec:
+     requester:
+       namespace: devbox
+       name: devbox
+     requesterUID: ${REQ_UID}
+     operation: UpgradeOS
+     nodes:
+       - ${NODE}
+     upgradeOS:
+       image: ${IMAGE}
+       rebootMode: default
+   EOF
+
+   TU_UID=$(kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.uid}')
+   jita request talos-upgrade-os "${TU_NAME}@${TU_UID}" 45m \
+     "Upgrade Talos OS on ${NODE} to ${TARGET_TAG}"
+   ```
+   Wait until `status.phase == Succeeded` (and record `${TU_NAME}` in `/home`), then run `jita release <request-name>`.
+4. Uncordon `NODE` with `node-maintainer`:
+   ```sh
+   jita run node-maintainer 15m "Uncordon ${NODE} after Talos upgrade to ${TARGET_TAG}" -- \
+     kubectl uncordon "${NODE}"
+   ```
+5. Unset Ceph `noout` (`pod-exec` in `rook-ceph`, `15m`, `"Unset Ceph noout after <NODE> Talos upgrade"`), run `ceph mgr fail` if RGW pods restarted on `NODE`, and complete every between-node gate in Section 3 (including 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs).
+6. If another node remains, re-set `ceph osd set noout` (`pod-exec` in `rook-ceph`, `15m`, `"Set Ceph noout before upgrading next node"`) and continue to the next node.
+
+#### After the final node
+
+- Request `pod-exec` in `rook-ceph` (`15m`, `"Re-enable Ceph balancer and confirm final health after Talos OS upgrade"`), confirm `noout` is unset, run `ceph balancer on`, and confirm `ceph status` shows `HEALTH_OK`.
+- Verify all three nodes show `<TARGET_TAG>` in `kubectl get nodes -o wide`, all Argo CD apps are `Synced`/`Healthy`, and `curl --cacert /etc/ssl/certs/ca-certificates.crt https://axolotl.cloud` returns `200`.
+
+______________________________________________________________________
+
+### 2.5 Kubernetes upgrade (`UpgradeK8s`)
+
+Prerequisites:
+
+- All three nodes are healthy on the target Talos version.
+- Addon compatibility for the target Kubernetes minor version (one minor step only, e.g., `v1.33.2` to `v1.34.x`) has been verified across KubeVirt, CDI, Cilium, Istio, Rook, Kyverno, Argo CD, and CNPG.
+- Preflight checks (Section 1) pass and a fresh `EtcdSnapshot` (Section 2.2) has been taken.
+- **Dry runs only as currently deployed:** `jita-talos-provider` currently holds only read-only `kube-system` inspection RBAC (`jita-talos-provider-k8s-inspect`). Live `UpgradeK8s` (`dryRun: false`) requires adding least-privilege Kubernetes manifest-sync RBAC to `jita-talos-provider` first (the controller checks permissions via `SelfSubjectAccessReview` before mutating).
+
+#### Step 1: Dry-run (`dryRun: true`)
+
+`dryRun: true` runs strictly read-only with `os:reader` and `PrePullImages: false`, leaves no dispatch fence, and records the upgrade summary in `status.message`.
+
+- **Grant:** `talos-upgrade-k8s`
+- **Target:** `"${TU_NAME}@${TU_UID}"`
+- **Duration:** `15m`
+- **Reason:** `"Dry-run Kubernetes upgrade to <TARGET_K8S_VERSION>"`
+
+```sh
+REQ_UID=$(kubectl auth whoami -o jsonpath='{.status.userInfo.uid}')
+TU_NAME="upgrade-k8s-dryrun-$(date -u +%Y%m%d-%H%M%S)"
+kubectl create -f - <<EOF
+apiVersion: jita.axolotl.cloud/v1alpha1
+kind: TalosUpgrade
+metadata:
+  name: ${TU_NAME}
+  namespace: jita
+spec:
+  requester:
+    namespace: devbox
+    name: devbox
+  requesterUID: ${REQ_UID}
+  operation: UpgradeK8s
+  upgradeK8s:
+    toVersion: ${TARGET_K8S_VERSION}
+    dryRun: true
+EOF
+
+TU_UID=$(kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.uid}')
+jita request talos-upgrade-k8s "${TU_NAME}@${TU_UID}" 15m \
+  "Dry-run Kubernetes upgrade to ${TARGET_K8S_VERSION}"
+```
+
+Wait for `status.phase == Succeeded`, inspect `status.message` to confirm the planned component versions keep `kube-proxy` disabled and CNI `none`, and run `jita release <request-name>`. If the dry-run reports unexpected changes or errors, stop and ask the user.
+
+#### Step 2: Live run (`dryRun: false`) — requires manifest-sync RBAC
+
+Once least-privilege manifest-sync RBAC is added to `jita-talos-provider`:
+
+- **Grant:** `talos-upgrade-k8s`
+- **Target:** `"${TU_NAME}@${TU_UID}"`
+- **Duration:** `1h`
+- **Reason:** `"Upgrade Kubernetes to <TARGET_K8S_VERSION>"`
+
+```sh
+REQ_UID=$(kubectl auth whoami -o jsonpath='{.status.userInfo.uid}')
+TU_NAME="upgrade-k8s-$(date -u +%Y%m%d-%H%M%S)"
+kubectl create -f - <<EOF
+apiVersion: jita.axolotl.cloud/v1alpha1
+kind: TalosUpgrade
+metadata:
+  name: ${TU_NAME}
+  namespace: jita
+spec:
+  requester:
+    namespace: devbox
+    name: devbox
+  requesterUID: ${REQ_UID}
+  operation: UpgradeK8s
+  upgradeK8s:
+    toVersion: ${TARGET_K8S_VERSION}
+    dryRun: false
+EOF
+
+TU_UID=$(kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.uid}')
+jita request talos-upgrade-k8s "${TU_NAME}@${TU_UID}" 1h \
+  "Upgrade Kubernetes to ${TARGET_K8S_VERSION}"
+```
+
+Wait until `status.phase == Succeeded` (the controller polls convergence across every kubelet, control-plane static pod, and CoreDNS before marking `Succeeded` and releasing the fence), then run `jita release <request-name>`.
+
+Run post-upgrade checks:
+
+- `kubectl get nodes -o wide` (all three `Ready` on `<TARGET_K8S_VERSION>`), `/readyz?verbose`, `kubectl get csr` (0 `Pending`), `kubectl logs` on all three nodes.
+- `os:reader` check (`talosctl services`, `etcd status`, `etcd members`).
+- Argo CD (`applications.argoproj.io` all `Synced`/`Healthy`), CNPG (all 6 healthy + `ContinuousArchiving=True`; if a nightly backup failed during the window, request `cnpg-backup` in that app namespace for `15m` and create a manual `Backup` CR with `spec.cluster.name: postgres`), Ceph (`HEALTH_OK`, 100% PGs `active+clean`), Cilium BGP (`3/3` established), and `vmi/devbox` `Running`.
+
+______________________________________________________________________
+
+### 2.6 Rollback (`Rollback`) — unavailable until jita's next release
+
+`Rollback` is not included in `jita v0.3.0` (unreleased PR #22), and no `talos-rollback` grant is deployed in the catalog. Until jita's next release is deployed and `talos-rollback` is added, any Talos OS rollback must be performed by a maintainer from a workstation with `os:admin` access (or via NanoKVM).
+
+______________________________________________________________________
+
+### 2.7 ClearFence (`ClearFence`)
+
+Before sending a mutating RPC (or streaming `EtcdSnapshot`), `jita-talos-provider` attaches the `jita.axolotl.cloud/talos-upgrade-fence` finalizer and persists `status.nodes[].dispatchedAt`. If the operation fails, is canceled, expires, is revoked, or is deleted with an ambiguous or in-flight dispatch, the fence stays held and blocks all future non-`ClearFence` `TalosUpgrade` operations cluster-wide.
+
+**Mandatory step before requesting `ClearFence`:** Inspect the cluster read-only first (`kubectl -n jita get talosupgrade <FENCED_UPGRADE> -o yaml`, `kubectl get nodes -o wide`, Ceph/CNPG status, and an `os:reader` check of the fenced node's Talos version, boot state, services, and `etcd` health). Report the findings to the user and include a factual summary in the request reason. Never request `ClearFence` blindly.
+
+`ClearFence` takes no `spec.nodes` and never calls any mutating Talos RPC.
+
+- **Grant:** `talos-clear-fence`
+- **Target:** `"${TU_NAME}@${TU_UID}"`
+- **Duration:** `15m`
+- **Reason:** `"Clear dispatch fence on <FENCED_UPGRADE> after verifying <SUMMARY>"`
+
+```sh
+REQ_UID=$(kubectl auth whoami -o jsonpath='{.status.userInfo.uid}')
+TU_NAME="clear-fence-$(date -u +%Y%m%d-%H%M%S)"
+kubectl create -f - <<EOF
+apiVersion: jita.axolotl.cloud/v1alpha1
+kind: TalosUpgrade
+metadata:
+  name: ${TU_NAME}
+  namespace: jita
+spec:
+  requester:
+    namespace: devbox
+    name: devbox
+  requesterUID: ${REQ_UID}
+  operation: ClearFence
+  clearFence:
+    targetUpgrade: ${FENCED_UPGRADE}
+EOF
+
+TU_UID=$(kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.uid}')
+jita request talos-clear-fence "${TU_NAME}@${TU_UID}" 15m \
+  "Clear dispatch fence on ${FENCED_UPGRADE} after verifying ${SUMMARY}"
+```
+
+While the `AccessRequest` is `Pending`, `jita-talos-provider` populates `status.clearFence` with read-only per-node and cluster evidence (Talos version, pre/post boot ID, whether rebooted on the same node identity, service health, etcd membership/health, and Kubernetes node `Ready` status and kubelet version). `jita-web` blocks approval until `status.clearFence` is populated and binds it into `planDigest`.
+
+Once approved and `TalosUpgrade.status.phase == Succeeded`, run `jita release <request-name>` and confirm `status.fenceCleared` is recorded on `${FENCED_UPGRADE}` and `jita.axolotl.cloud/talos-upgrade-fence` has been removed.
+
+______________________________________________________________________
+
+## 3. Between-node checks and stop conditions
+
+### Between-node verification gates
+
+Every gate below must pass after uncordoning a node before starting the next node.
+
+1. **Node and API health:** `kubectl get nodes -o wide` shows all three nodes `Ready` and schedulable with the expected `OS-IMAGE` and Kubernetes `VERSION`; `/readyz?verbose` passes; `kubectl get csr` has `0` `Pending`; `kubectl logs` succeeds on a pod running on the rebooted node.
+2. **Talos and `etcd` (`os:reader`):** `talosctl version` matches expected versions, `talosctl services` is healthy on all three nodes, `talosctl etcd status` and `etcd members` show `3/3` healthy voting members with one agreed leader, and `etcd alarm list` is empty.
+3. **Ambient mesh enrollment:**
+   - `kubectl -n istio-system logs <istio-cni-node-on-rebooted-node>` has zero pods with `does not appear to have any assigned IPs` and no later `name=<pod>` enrollment line.
+   - `kubectl -n istio-system logs <ztunnel> --since=3m` across all three nodes has zero `:15008` `Connection refused` errors to live pod IPs.
+   - If any pods are black-holed, delete them in this order (never remove any namespace from the ambient mesh): OSDs (wait for `9` up) -> active `rook-ceph-mgr` -> `rook-ceph-mon` pods one at a time (wait for quorum `a,b,c` between each) -> RGWs -> remaining pods -> `ceph mgr fail`. Use `pod-operator` for everyday namespaces (`rook-ceph`, `loki`, apps) and `namespace-admin` for `sensitive` namespaces (e.g., `argocd` for `argocd-redis-ha-server-*`).
+4. **CSI and Loki knock-on checks:**
+   - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `csi-cephfsplugin` pod with `pod-operator` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
+   - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `pod-operator` in `loki`.)
+5. **Cilium BGP:** `kubectl get ciliumbgpnodeconfigs` shows `peeringState: established` and `5` advertised routes on all three nodes; Prometheus `cilium_bgp_control_plane_session_state == 1` across three series.
+6. **Workloads and hard anti-affinity convergence:** Zero `Pending` pods cluster-wide. All three-replica hard anti-affinity workloads (`argocd-redis-ha-server`, `argocd-redis-ha-haproxy`, `loki-backend`, `loki-write`, `loki-read`, `rook-ceph-rgw-axolotl-object-store-a`, `rook-ceph-rgw-axolotl-private-object-store-a`, and `coredns-internal`) are back to `3/3` `Ready`. Core HA control planes (`istiod`, `axolotl`, `axolotl-internal`, `kyverno-admission-controller`, `jita-controller`, `jita-web`, `jita-talos-provider`) are all `Ready`.
+7. **CNPG and Argo CD:** All six CNPG clusters show `1/1`, `Cluster in healthy state`, and `ContinuousArchiving=True`. All Argo CD `applications.argoproj.io` are `Synced` and `Healthy`.
+8. **Ceph full recovery (after unsetting `noout`):**
+   - `ceph status` and Prometheus show `HEALTH_OK` (`ceph_health_status == 0`), `9/9` OSDs up and in, `3/3` mons in quorum, and **100% of PGs `active+clean`** (`sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`).
+   - `kubectl -n rook-ceph get pdb` shows **zero `rook-ceph-osd-host-*` PDBs**. `HEALTH_OK` alone is not enough to proceed.
+   - If RGW pods restarted on the rebooted node, check active `rook-ceph-mgr` logs for `RGW REST API cannot be reached`; run `ceph mgr fail` in `rook-ceph-tools` and verify in-mesh HTTP `200` to RGW pod IPs on `:8080` and `https://s3.axolotl.cloud` from `rook-ceph-tools`.
+9. **`devbox` VM health (if migrated):** `vmi/devbox` is `Running`, `Ready=True`, `LiveMigratable=True`, `AgentConnected=True`, on its new node.
+
+### Stop conditions
+
+Halt immediately, release any unnecessary grants (never releasing a `Running` Tier 2 grant unless aborting deliberately), and ask the user if any of the following occurs:
+
+01. **Node fails to return `Ready` within 10 minutes** of a reboot or upgrade (requires NanoKVM console inspection on VLAN 199, unreachable from `devbox`).
+02. **`etcd` quorum or API server instability:** Fewer than three healthy voting `etcd` members after recovery, no leader, leader/member disagreement across nodes, more than one node `NotReady`, or `/readyz?verbose` fails.
+03. **Any held dispatch fence:** A `TalosUpgrade` ends in `Failed`, `Cancelled`, or expired/revoked state while holding `jita.axolotl.cloud/talos-upgrade-fence`. Inspect read-only state and report to the user before requesting `ClearFence`.
+04. **Ceph fails to recover:** Fewer than three mons in quorum, fewer than nine OSDs up after node return and ambient-mesh check, any PG stuck `inactive`, `unknown`, or `down` for more than 5 minutes after OSDs are up, or a `rook-ceph-osd-host-*` PDB persists for more than 15 minutes after uncordon.
+05. **`devbox` live migration fails or stalls for more than 10 minutes:** Do not cordon or reboot `devbox`'s host node.
+06. **Fail-closed admission webhook outage:** `istiod`, `kyverno-admission-controller`, `virt-api`, `cnpg`, `cert-manager`, `external-secrets`, `crossplane`, or `cdi` fails to recover within 3 minutes and blocks pod or object operations.
+07. **Mesh black-hole on approval path or repeated core black-holes:** `jita-web` or `axolotl-internal` is black-holed, `jita.axolotl.cloud` is unreachable, or two consecutive core daemons are black-holed after reboot.
+08. **Kubelet serving certificate failure:** `Pending` CSRs accumulate or `kubectl logs`/`exec` fails with TLS errors on the rebooted node.
+09. **Unexpected OOM kills, core crashloops, or stuck `Pending` pods:** Any unexpected node OOM kill, core daemon in `CrashLoopBackOff`, or `Pending` pod remaining more than 5 minutes after uncordon.
+10. **Unexpected `UpgradeK8s` dry-run plan or RBAC preflight failure:** Dry-run proposes enabling `kube-proxy`, altering CNI `none`, removing components unexpectedly, or failing `SelfSubjectAccessReview` checks.
+
+______________________________________________________________________
+
+## 4. Staged first-run tests
+
+Run these tests **in order** with a maintainer reachable at a workstation for out-of-band recovery, after the public Talos OS server CA (`ca.crt`) has been added to `jita-system/jita-talos-ca`. Complete Section 1 preflight checks before Stage 1, and do not advance to the next stage until every success criterion of the current stage passes.
+
+For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `kubectl -n devbox get vmi devbox -o jsonpath='{.status.nodeName}'`, e.g., `axolotl-2`).
+
+### Stage 1: `os:reader` diagnostics (Tier 1 certificate delivery)
+
+- **Objective:** Verify `jita-talos-provider` mints valid Ed25519 `os:reader` certificates signed by `jita-system/jita-talos-ca`, `devbox` can reach `10.0.10.10–12:50000`, server TLS verification succeeds, `jita run` cleans up credentials, and Talos RBAC enforces read-only scope on all three nodes.
+- **Procedure:**
+  1. Run the Section 2.1 `os:reader` check (`talosctl version`, `services`, `etcd status`, `etcd members`, `etcd alarm list`) against `10.0.10.10,10.0.10.11,10.0.10.12` using `jita run --allow-credential-env=TALOSCONFIG`.
+  2. Within the same or a second short `os:reader` run, execute one negative authorization check (`talosctl -n 10.0.10.10,10.0.10.11,10.0.10.12 get machineconfigs`) to confirm `os:admin`-only resources are rejected on every node.
+- **Success criteria:**
+  - All read-only commands succeed across `axolotl-0`, `axolotl-1`, and `axolotl-2` with no TLS verification errors.
+  - `get machineconfigs` fails with `PermissionDenied` on all three nodes (confirming `machine.features.rbac: true`).
+  - The `AccessRequest` ends in `Released`, the temporary `talosconfig` file is deleted, and no delivery `Secret`, `Role`, or `RoleBinding` remains in namespace `devbox`.
+
+### Stage 2: `EtcdSnapshot` (Tier 2 controller, non-disruptive)
+
+- **Objective:** Verify Tier 2 `TalosUpgrade` admission (`jita-talosupgrade` VAP), `<name>@<uid>` target binding, `jita-web` `planDigest` approval, in-cluster `os:etcd:backup` execution, snapshot persistence to `/var/lib/jita-talos-provider/etcd-snapshots`, and automatic fence release without restarting any node.
+- **Procedure:** Follow Section 2.2 targeting `axolotl-0` (or any single control-plane node).
+- **Success criteria:**
+  - `TalosUpgrade` reaches `status.phase: Succeeded`.
+  - `status.etcdSnapshot` records `node`, `sizeBytes > 0`, a 64-character hex `sha256`, and a basename `fileName` (no raw bytes or full filesystem path).
+  - `jita.axolotl.cloud/talos-upgrade-fence` finalizer is removed and the `AccessRequest` ends in `Released`.
+  - A maintainer confirms the `0600` snapshot file exists on the `jita-talos-etcd-snapshots` PVC and matches `status.etcdSnapshot.sha256`.
+  - Zero cluster disruption (`etcd`, Ceph, CNPG, and Argo CD remain healthy).
+
+### Stage 3: Single-node reboot (`Reboot`)
+
+- **Objective:** Verify the full maintenance sequence on one non-`devbox` node: Ceph prep, `node-maintainer` cordon/drain, `pod-operator` CNPG primary deletion, Tier 2 `Reboot`, boot-ID rotation proof on the same node identity, uncordon, ambient mesh verification, and Ceph recovery.
+- **Procedure:** Follow Section 2.3 on the chosen non-`devbox` node with `mode: default` (or `mode: powercycle` to exercise full UEFI/POST reset and `allowPowercycle: true`).
+- **Success criteria:**
+  - Any CNPG `postgres-1` pods on the target node rescheduled cleanly before drain, and `kubectl drain` succeeded without `--disable-eviction`.
+  - `TalosUpgrade` reaches `status.phase: Succeeded` with a changed boot ID on the same `nodeIdentity` and its fence finalizer removed; `AccessRequest` ends in `Released`.
+  - The node returns `Ready` within 10 minutes.
+  - All Section 3 between-node gates pass: `etcd` 3/3 healthy, 0 unenrolled ambient pods in `istio-cni-node`, 0 `:15008` refusals in `ztunnel`, BGP `3/3` established with 5 advertised routes, 0 `Pending` pods, all 6 CNPG clusters healthy + `ContinuousArchiving=True`, all Argo CD apps `Synced`/`Healthy`, Ceph `HEALTH_OK` with 100% PGs `active+clean`, 0 `rook-ceph-osd-host-*` PDBs, `noout` unset, and `balancer on`.
+
+### Stage 4: Single-node Talos OS upgrade (`UpgradeOS`)
+
+- **Objective:** Verify `UpgradeOS` schematic allowlist enforcement, version-step checks, `Preserve: true`, Secure Boot UKI installation with previous UKI retention, unattended TPM2 LUKS2 unlock on the new version, and full node recovery.
+- **Procedure:**
+  1. Confirm the target Talos release tag above `v1.10.9` with the user (at most one minor version step, using the pinned Secure Boot schematic).
+  2. Follow Section 2.4 for **one** non-`devbox` node only (use the Stage 2 snapshot if still fresh, otherwise take a new `EtcdSnapshot`). Record the `UpgradeOS` `TalosUpgrade` name (`${STAGE4_UPGRADE}`) under `/home`.
+- **Success criteria:**
+  - `TalosUpgrade` reaches `status.phase: Succeeded` with `status.nodes[0].fromVersion == v1.10.9`, `status.nodes[0].toVersion == <TARGET_TAG>`, a new boot ID on the same `nodeIdentity`, and the fence finalizer removed; `AccessRequest` ends in `Released`.
+  - `kubectl get nodes -o wide` and `os:reader` `talosctl version` confirm the target node is running `<TARGET_TAG>`.
+  - The node unlocked its TPM2-encrypted disks and booted cleanly without console intervention.
+  - All Section 3 between-node gates pass (including Ceph `HEALTH_OK`, 100% PGs `active+clean`, 0 `rook-ceph-osd-host-*` PDBs, `noout` unset, and `balancer on`).
+
+### Stage 5: Rollback (`Rollback`) — unavailable until jita's next release
+
+Skipped until `jita`'s next release adds `Rollback` (unreleased PR #22) and the `talos-rollback` grant is deployed.
