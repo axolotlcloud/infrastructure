@@ -27,6 +27,7 @@ spec:
     generate:
       generateExisting: true
       synchronize: true
+      orphanDownstreamOnPolicyDelete: true
       apiVersion: jita.axolotl.cloud/v1alpha1
       kind: AccessCatalog
       name: default
