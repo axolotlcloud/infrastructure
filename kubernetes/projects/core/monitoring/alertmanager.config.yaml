@@ -1,0 +1,42 @@
+# Routes critical and warning alerts from all namespaces to Discord. Info,
+# Watchdog, and InfoInhibitor alerts stay on the base null receiver.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: discord
+  namespace: monitoring
+  labels:
+    alertmanagerConfig: main
+spec:
+  route:
+    receiver: discord
+    groupBy:
+    - alertname
+    - namespace
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 12h
+    matchers:
+    - name: severity
+      matchType: =~
+      value: critical|warning
+    - name: alertname
+      matchType: "!="
+      value: Watchdog
+    - name: alertname
+      matchType: "!="
+      value: InfoInhibitor
+    routes:
+    - receiver: discord
+      repeatInterval: 4h
+      matchers:
+      - name: severity
+        matchType: =
+        value: critical
+  receivers:
+  - name: discord
+    discordConfigs:
+    - apiURL:
+        name: alertmanager-discord
+        key: discord-webhook-url
+      sendResolved: true
