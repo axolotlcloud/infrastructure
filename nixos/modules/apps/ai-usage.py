@@ -560,7 +560,7 @@ def _copilot_snapshot_window(
             if included:
                 used_pct = _round_pct((used_credits / included) * 100.0)
                 return _make_window(
-                    "monthly (AI credits, seat share of pool)",
+                    "monthly (AI credits)",
                     used=used_credits,
                     limit=included,
                     remaining=max(0, included - used_credits),
@@ -971,9 +971,9 @@ def _format_used_and_limit(win: dict[str, Any]) -> tuple[str, str]:
 
 
 def render_table(providers: list[dict[str, Any]], now: datetime) -> str:
-    headers = ("PROVIDER", "WINDOW", "USED", "LIMIT / LEFT", "RESETS AT")
+    headers = ("PROVIDER", "WINDOW", "USED", "RESETS AT")
     entries: list[tuple[str, tuple[str, ...] | str]] = []
-    data_rows: list[tuple[str, str, str, str, str]] = [headers]
+    data_rows: list[tuple[str, str, str, str]] = [headers]
 
     for prov in providers:
         label = prov["name"]
@@ -983,15 +983,17 @@ def render_table(providers: list[dict[str, Any]], now: datetime) -> str:
         if prov.get("status") != "ok" or not windows:
             err = prov.get("error") or "unavailable"
             entries.append((label, err))
-            data_rows.append((label, "", "", "", ""))
+            data_rows.append((label, "", "", ""))
             continue
         for idx, win in enumerate(windows):
-            used_str, limit_str = _format_used_and_limit(win)
+            used_str, _ = _format_used_and_limit(win)
+            if win.get("rate_limited"):
+                used_str = f"{used_str} [limited]"
             reset_str = _format_reset(win.get("resets_at"), now)
             if not win.get("resets_at") and win.get("used_percent") == 0:
                 # Rolling windows only get a reset time once usage starts.
                 reset_str = "starts on first use"
-            row = (label if idx == 0 else "", win["name"], used_str, limit_str, reset_str)
+            row = (label if idx == 0 else "", win["name"], used_str, reset_str)
             entries.append((label, row))
             data_rows.append(row)
 
