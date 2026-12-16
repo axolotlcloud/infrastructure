@@ -154,14 +154,14 @@ functionCache:
 resourcesRBACManager:
   limits:
     # -- CPU resource limits for the RBAC Manager pod.
-    cpu: 100m
+    cpu: null
     # -- Memory resource limits for the RBAC Manager pod.
-    memory: 512Mi
+    memory: 64Mi
   requests:
     # -- CPU resource requests for the RBAC Manager pod.
     cpu: 100m
     # -- Memory resource requests for the RBAC Manager pod.
-    memory: 256Mi
+    memory: 64Mi
 
 securityContextRBACManager:
   # -- The user ID used by the RBAC Manager pod.

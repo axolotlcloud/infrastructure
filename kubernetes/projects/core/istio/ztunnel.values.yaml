@@ -55,9 +55,9 @@ podLabels: {}
 resources:
   requests:
     cpu: 200m
-    # Ztunnel memory scales with the size of the cluster and traffic load
-    # While there are many factors, this is enough for ~200k pod cluster or 100k concurrently open connections.
-    memory: 512Mi
+    memory: 384Mi
+  limits:
+    memory: 384Mi
 
 resourceQuotas:
   enabled: false

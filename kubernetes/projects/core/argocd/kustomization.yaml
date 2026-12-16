@@ -106,3 +106,17 @@ patches:
       value:
         prometheus.io/scrape: "true"
         prometheus.io/port: "8083"
+- target:
+    group: apps
+    version: v1
+    kind: Deployment
+    name: argocd-image-updater-controller
+  patch: |
+    - op: replace
+      path: /spec/template/spec/containers/0/resources
+      value:
+        requests:
+          cpu: 250m
+          memory: 256Mi
+        limits:
+          memory: 256Mi

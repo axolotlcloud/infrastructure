@@ -34,10 +34,9 @@ spec:
         resources:
           requests:
             cpu: 100m
-            memory: 2Gi
+            memory: 1536Mi
           limits:
-            cpu: 500m
-            memory: 4Gi
+            memory: 1536Mi
         envFrom:
         - configMapRef:
             name: flaresolverr-config
