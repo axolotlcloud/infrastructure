@@ -395,10 +395,13 @@ def fetch_gemini(timeout: float) -> dict[str, Any]:
 
     base = "https://daily-cloudcode-pa.googleapis.com"
     allowed = ("daily-cloudcode-pa.googleapis.com",)
+    # The backend gates the "Gemini Models" summary group (5h + weekly) on the
+    # 3-segment CLI User-Agent format (antigravity/cli/<version>); legacy
+    # "antigravity/<version>" User-Agents only receive "Claude and GPT models".
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
-        "User-Agent": "antigravity/1.5.21 linux/amd64",
+        "User-Agent": "antigravity/cli/1.5.21 (os_type=linux; arch=amd64)",
     }
 
     try:
