@@ -16,7 +16,7 @@
 | Ceph          | https://ceph.axolotl.cloud        | Internal            |
 | Dennis Pham   | https://dennispham.me             | Public              |
 | Grafana       | https://grafana.axolotl.cloud     | Internal            |
-| Hubble        | https://hubble.axolotl.cloud      | Public              |
+| Hubble        | https://hubble.axolotl.cloud      | Internal            |
 | Immich        | https://photos.axolotl.cloud      | Public and internal |
 | Jellyfin      | https://watch.axolotl.cloud       | Public and internal |
 | Jellyseerr    | https://request.axolotl.cloud     | Public and internal |

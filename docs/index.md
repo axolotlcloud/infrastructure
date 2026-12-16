@@ -19,7 +19,6 @@ The network access column shows where each service can be reached from: the inte
 | Audrey Asked  | https://audreyasked.com       | A website to create polls!            | Public              |
 | Axolotl Cloud | https://axolotl.cloud         | The landing page for Axolotl Cloud    | Public              |
 | Dennis' Blog  | https://dennispham.me         | Tech, guitar, photography, and life   | Public              |
-| Hubble        | https://hubble.axolotl.cloud  | Network flow observability            | Public              |
 | Yonder        | https://yonder.sh             | A group trip planner                  | Public              |
 | Immich        | https://photos.axolotl.cloud  | Photo and video storage               | Public and internal |
 | Jellyfin      | https://watch.axolotl.cloud   | Media streaming and management        | Public and internal |
@@ -30,4 +29,5 @@ The network access column shows where each service can be reached from: the inte
 | Argo CD       | https://argocd.axolotl.cloud  | GitOps continuous delivery            | Internal            |
 | Ceph          | https://ceph.axolotl.cloud    | Ceph storage dashboard                | Internal            |
 | Grafana       | https://grafana.axolotl.cloud | Metrics and log dashboards            | Internal            |
+| Hubble        | https://hubble.axolotl.cloud  | Network flow observability            | Internal            |
 | Kiali         | https://kiali.axolotl.cloud   | Service mesh observability            | Internal            |

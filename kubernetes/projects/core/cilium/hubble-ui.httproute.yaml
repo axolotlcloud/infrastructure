@@ -5,7 +5,7 @@ metadata:
   namespace: kube-system
 spec:
   parentRefs:
-  - name: axolotl
+  - name: axolotl-internal
     namespace: istio-ingress
   hostnames:
   - hubble.axolotl.cloud
