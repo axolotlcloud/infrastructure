@@ -67,17 +67,26 @@
           echo "Saved to $token_file. Run copilot to start it."
         '';
       };
+
+      # Ahead of nixpkgs-unstable; drop this override once nixpkgs-unstable catches up.
+      antigravity-cli = unstable.antigravity-cli.overrideAttrs {
+        version = "1.5.32";
+        src = pkgs.fetchurl {
+          url = "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/linux-x64/cli_linux_x64.tar.gz";
+          hash = "sha512-9q2acert9EMn6ZIzNrWZdWbSxCqWCHG33JALOP1qgIezf10qadFV74hSksdt5lXNcNDEwpyeD1WSu39olRJVRQ==";
+        };
+      };
     in
     {
       home.packages =
         (with unstable; [
-          antigravity-cli # agy
           claude-code
           codex
           opencode
           pi-coding-agent
         ])
         ++ [
+          antigravity-cli # agy
           copilot
           copilot-login
         ];
