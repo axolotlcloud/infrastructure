@@ -3,5 +3,149 @@ kind: Kustomization
 
 resources:
 - ./kube-prometheus/build.yaml
+- ./alertmanager.config.yaml
 - ./ciliumnetworkpolicy.yaml
+- ./discord.sealedsecret.yaml
 - ./grafanadatasource.yaml
+
+patches:
+- path: ./alertmanager-base.patch.yaml
+# Select AlertmanagerConfig resources from monitoring across all alert
+# namespaces, and drop the upstream CPU limit.
+- target:
+    group: monitoring.coreos.com
+    version: v1
+    kind: Alertmanager
+    name: main
+  patch: |-
+    - op: add
+      path: /spec/alertmanagerConfigSelector
+      value:
+        matchLabels:
+          alertmanagerConfig: main
+    - op: add
+      path: /spec/alertmanagerConfigMatcherStrategy
+      value:
+        type: None
+    - op: remove
+      path: /spec/resources/limits/cpu
+# Tune or disable noisy rules in kubernetes-monitoring-rules:
+# - KubeClientCertificateExpiration: short-lived client certs (Talos internal
+#   <=30m certs and jita grants up to 4h) drag the 1st percentile below 24h.
+#   Ignore certs with <=6h remaining TTL while still alerting on long-lived
+#   certs expiring in <7d / <24h or already expired (le="0").
+# - KubeControllerManagerDown and KubeSchedulerDown: Talos binds both metrics
+#   endpoints to localhost and no scrape Services exist in kube-system.
+- target:
+    group: monitoring.coreos.com
+    version: v1
+    kind: PrometheusRule
+    name: kubernetes-monitoring-rules
+  patch: |-
+    - op: test
+      path: /spec/groups/5/name
+      value: kubernetes-system-apiserver
+    - op: test
+      path: /spec/groups/5/rules/0/alert
+      value: KubeClientCertificateExpiration
+    - op: test
+      path: /spec/groups/5/rules/0/labels/severity
+      value: warning
+    - op: replace
+      path: /spec/groups/5/rules/0/expr
+      value: |
+        sum by (job) (
+          increase(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver", le="604800"}[5m])
+          - ignoring(le) increase(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver", le="21600"}[5m])
+        ) > 0
+    - op: test
+      path: /spec/groups/5/rules/1/alert
+      value: KubeClientCertificateExpiration
+    - op: test
+      path: /spec/groups/5/rules/1/labels/severity
+      value: critical
+    - op: replace
+      path: /spec/groups/5/rules/1/expr
+      value: |
+        sum by (job) (
+          increase(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver", le="86400"}[5m])
+          - ignoring(le) increase(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver", le="21600"}[5m])
+          + ignoring(le) increase(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver", le="0"}[5m])
+        ) > 0
+    - op: test
+      path: /spec/groups/8/name
+      value: kubernetes-system-controller-manager
+    - op: remove
+      path: /spec/groups/8
+    - op: test
+      path: /spec/groups/7/name
+      value: kubernetes-system-scheduler
+    - op: remove
+      path: /spec/groups/7
+# Expose kubevirt.io/schedulable on kube_node_labels so
+# KubeVirtNoAvailableNodesToRunVMs evaluates against live node labels, and drop
+# CPU limits that cause CPUThrottlingHigh on kube-rbac-proxy-main.
+- target:
+    group: apps
+    version: v1
+    kind: Deployment
+    name: kube-state-metrics
+  patch: |-
+    - op: test
+      path: /spec/template/spec/containers/0/name
+      value: kube-state-metrics
+    - op: add
+      path: /spec/template/spec/containers/0/args/-
+      value: --metric-labels-allowlist=nodes=[kubevirt.io/schedulable]
+    - op: remove
+      path: /spec/template/spec/containers/0/resources/limits/cpu
+    - op: test
+      path: /spec/template/spec/containers/1/name
+      value: kube-rbac-proxy-main
+    - op: remove
+      path: /spec/template/spec/containers/1/resources/limits/cpu
+    - op: test
+      path: /spec/template/spec/containers/2/name
+      value: kube-rbac-proxy-self
+    - op: remove
+      path: /spec/template/spec/containers/2/resources/limits/cpu
+# Drop upstream CPU limits on node-exporter (firing CPUThrottlingHigh across
+# all three nodes).
+- target:
+    group: apps
+    version: v1
+    kind: DaemonSet
+    name: node-exporter
+  patch: |-
+    - op: test
+      path: /spec/template/spec/containers/0/name
+      value: node-exporter
+    - op: remove
+      path: /spec/template/spec/containers/0/resources/limits/cpu
+    - op: test
+      path: /spec/template/spec/containers/1/name
+      value: kube-rbac-proxy
+    - op: remove
+      path: /spec/template/spec/containers/1/resources/limits/cpu
+# Disable the default 10m CPU limit on injected config-reloader sidecars
+# (firing CPUThrottlingHigh on prometheus-k8s and alertmanager-main) and drop
+# upstream CPU limits on prometheus-operator.
+- target:
+    group: apps
+    version: v1
+    kind: Deployment
+    name: prometheus-operator
+  patch: |-
+    - op: test
+      path: /spec/template/spec/containers/0/name
+      value: prometheus-operator
+    - op: add
+      path: /spec/template/spec/containers/0/args/-
+      value: --config-reloader-cpu-limit=0
+    - op: remove
+      path: /spec/template/spec/containers/0/resources/limits/cpu
+    - op: test
+      path: /spec/template/spec/containers/1/name
+      value: kube-rbac-proxy
+    - op: remove
+      path: /spec/template/spec/containers/1/resources/limits/cpu
