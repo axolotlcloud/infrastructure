@@ -540,39 +540,18 @@ def _format_copilot_plan(plan: str | None) -> str | None:
     return mapping.get(plan.lower(), plan.replace("_", " ").title())
 
 
-# AI credits each seat adds to the organization's shared monthly pool under
-# usage-based billing. The per-user API doesn't report them.
-# https://docs.github.com/en/copilot/concepts/billing/usage-based-billing-for-organizations-and-enterprises
-COPILOT_INCLUDED_CREDITS = {"business": 1900}
-
-
 def _copilot_snapshot_window(
     label: str,
     snap: dict[str, Any],
     resets_at: str | None,
     *,
     token_based_billing: bool = False,
-    plan_key: str | None = None,
 ) -> dict[str, Any] | None:
     unlimited = bool(snap.get("unlimited"))
     credits_used = snap.get("credits_used")
     if unlimited:
         if isinstance(credits_used, (int, float)):
             used_credits = int(credits_used) if float(credits_used).is_integer() else round(float(credits_used), 2)
-            included = COPILOT_INCLUDED_CREDITS.get((plan_key or "").lower())
-            if included:
-                used_pct = _round_pct((used_credits / included) * 100.0)
-                return _make_window(
-                    "monthly (AI credits)",
-                    used=used_credits,
-                    limit=included,
-                    remaining=max(0, included - used_credits),
-                    overage=max(0, used_credits - included) or None,
-                    unit="credits",
-                    used_percent=used_pct,
-                    remaining_percent=_round_pct(max(0.0, 100.0 - used_pct)),
-                    resets_at=resets_at,
-                )
             return _make_window(
                 "monthly (AI credits)",
                 used=used_credits,
@@ -685,7 +664,6 @@ def fetch_copilot(timeout: float) -> dict[str, Any]:
                 premium,
                 resets_at,
                 token_based_billing=tbb or bool(premium.get("token_based_billing")),
-                plan_key=data.get("copilot_plan") if isinstance(data.get("copilot_plan"), str) else None,
             )
             if win is not None:
                 windows.append(win)
