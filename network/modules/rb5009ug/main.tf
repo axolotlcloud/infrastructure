@@ -187,11 +187,16 @@ resource "routeros_ip_address" "mgmt" {
   interface = routeros_interface_vlan.mgmt.name
 }
 
+# Split-horizon bridging prevents direct L2 traffic between the three NanoKVM
+# ports while allowing each port to reach bridge1 (the router, horizon=none).
+# Disables hardware offload only on ether5-7, where all allowed traffic goes to
+# the router CPU anyway; ether2-4 and sfp-sfpplus1 stay hardware-offloaded.
 resource "routeros_interface_bridge_port" "ether5" {
   bridge      = routeros_interface_bridge.bridge1.name
   pvid        = var.vlans.oobm
   interface   = "ether5"
   frame_types = "admit-only-untagged-and-priority-tagged"
+  horizon     = "1"
 }
 
 resource "routeros_interface_bridge_port" "ether6" {
@@ -199,6 +204,7 @@ resource "routeros_interface_bridge_port" "ether6" {
   pvid        = var.vlans.oobm
   interface   = "ether6"
   frame_types = "admit-only-untagged-and-priority-tagged"
+  horizon     = "1"
 }
 
 resource "routeros_interface_bridge_port" "ether7" {
@@ -206,6 +212,7 @@ resource "routeros_interface_bridge_port" "ether7" {
   pvid        = var.vlans.oobm
   interface   = "ether7"
   frame_types = "admit-only-untagged-and-priority-tagged"
+  horizon     = "1"
 }
 
 resource "routeros_interface_bridge_vlan" "oobm" {
@@ -464,6 +471,46 @@ resource "routeros_move_items" "firewall-filter" {
     routeros_ip_firewall_filter.oobm-input-rule-0030.id,
     routeros_ip_firewall_filter.oobm-input-rule-0040.id,
   ]
+}
+
+# RouterOS enables IPv6 link-local addresses and a default interface=all ND
+# entry automatically. Override ND on OOBM so the router does not advertise
+# itself or DNS over IPv6, and drop all IPv6 traffic on OOBM so hosts cannot
+# bypass the IPv4 rules via link-local addresses or future IPv6 routing.
+resource "routeros_ipv6_neighbor_discovery" "oobm" {
+  interface             = routeros_interface_vlan.oobm.name
+  ra_lifetime           = "none"
+  advertise_dns         = false
+  advertise_mac_address = false
+  comment               = "do not advertise router or DNS on OOBM"
+}
+
+resource "routeros_ipv6_firewall_filter" "oobm-ipv6-forward-to" {
+  action        = "drop"
+  chain         = "forward"
+  out_interface = routeros_interface_vlan.oobm.name
+  comment       = "drop IPv6 to OOBM"
+}
+
+resource "routeros_ipv6_firewall_filter" "oobm-ipv6-forward-from" {
+  action       = "drop"
+  chain        = "forward"
+  in_interface = routeros_interface_vlan.oobm.name
+  comment      = "drop IPv6 from OOBM"
+}
+
+resource "routeros_ipv6_firewall_filter" "oobm-ipv6-input" {
+  action       = "drop"
+  chain        = "input"
+  in_interface = routeros_interface_vlan.oobm.name
+  comment      = "drop IPv6 from OOBM to router"
+}
+
+resource "routeros_ipv6_firewall_filter" "oobm-ipv6-output" {
+  action        = "drop"
+  chain         = "output"
+  out_interface = routeros_interface_vlan.oobm.name
+  comment       = "drop IPv6 from router to OOBM"
 }
 
 resource "routeros_interface_list" "netmgmt" {
