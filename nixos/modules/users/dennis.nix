@@ -79,8 +79,8 @@
 
         home.file = {
           # ~/chat is where general conversations start, away from any repo.
-          # AGENTS.md is read by codex, opencode, and pi; Claude Code reads
-          # CLAUDE.md, which imports it.
+          # AGENTS.md is read by agy, codex, copilot, opencode, and pi; Claude
+          # Code reads CLAUDE.md, which imports it.
           "chat/AGENTS.md".text = ''
             # Chats
 
@@ -101,6 +101,8 @@
               ".claude/CLAUDE.md"
               ".codex/AGENTS.md"
               ".config/opencode/AGENTS.md"
+              ".copilot/copilot-instructions.md"
+              ".gemini/AGENTS.md"
               ".pi/agent/AGENTS.md"
             ]
             (_: {
@@ -114,12 +116,18 @@
                 - All of Axolotl Cloud is declared in the axolotlcloud/infrastructure repository: networking (`network/`), Talos (`talos/`), Kubernetes (`kubernetes/`), and this VM (`nixos/`).
                 - There's no sudo. This VM's packages and services come from that repository's `nixos/`, so propose changes there as a pull request.
                 - `/tmp` is a local SSD, wiped when the VM restarts. `/` and `/home` are hard drives over the network.
+                - After stopping a test run, check that no test servers (such as envtest's kube-apiserver and etcd) are left running.
+                - The KVMs on the out-of-band management VLAN are off-limits to agents; never connect to them or scan that network.
                 - kubectl uses a read-only account that can't read Secrets, so you can seal secrets with `kubeseal` but not unseal them.
                 - For more cluster access, use jita (`jita grants` lists grants, durations, and whether each needs a target namespace): `jita run <grant> [namespace] <duration> "<reason>" -- <cmd>` for one command (it releases automatically), or `jita request` with the same arguments and `jita release <request>` as soon as you're done. Ask for the narrowest grant and shortest duration that does the job, with a specific reason; the user approves each request on their phone. If no grant fits a recurring need without being broader than it, suggest a new grant to the user instead of requesting a broader one.
-                - jita grant reach: no namespaced grant reaches namespaces labeled `jita.axolotl.cloud/protected`; `namespace-admin` (which needs a fresh sign-in, like `cluster-admin`) also reaches `kube-system` and namespaces labeled `jita.axolotl.cloud/sensitive`, which the other grants skip. See the labels with `kubectl get namespaces -L jita.axolotl.cloud/protected,jita.axolotl.cloud/sensitive`; the catalog itself is `kubectl get accesscatalog default -o yaml`. To verify a `pod-exec` grant, run `kubectl auth can-i get pods --subresource=exec -n <namespace>` (WebSocket exec authorizes as `get`, and `pods/exec` checks a pod named `exec`).
+                - jita grant reach: no namespaced grant reaches namespaces labeled `jita.axolotl.cloud/protected`; `namespace-admin` (which needs a fresh sign-in, like `node-maintainer` and `cluster-admin`) also reaches `kube-system` and namespaces labeled `jita.axolotl.cloud/sensitive`, which the other grants skip. See the labels with `kubectl get namespaces -L jita.axolotl.cloud/protected,jita.axolotl.cloud/sensitive`; the catalog itself is `kubectl get accesscatalog default -o yaml`. To verify a `pod-exec` grant, run `kubectl auth can-i get pods --subresource=exec -n <namespace>` (WebSocket exec authorizes as `get`, and `pods/exec` checks a pod named `exec`).
                 - Prometheus and Loki are reachable read-only through `kubectl get --raw` at `/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/...` and `/api/v1/namespaces/loki/services/http:loki-gateway:http-metrics/proxy/...`.
                 - You run in herdr: the user can watch and take over your terminal from the Herdr app on their desktop, iPhone, and iPad. `hc` controls it; read `hc --skill` before using it.
                 - Hand real units of work to other agents with `hc run --bg`, each in its own worktree. Keep built-in subagents for quick read-only lookups.
+                - Prefer `agy` (Antigravity) for delegated agents: Gemini 4 Neon for most work, and Claude Opus for reviews (which uses a separate quota group). Check quotas with `ai-usage`, and fall back to Copilot or OpenCode only when `agy`'s quota is low; use OpenCode only with cheap models.
+                - `agy` prompts to trust any folder not listed verbatim in `~/.gemini/antigravity-cli/settings.json` under `trustedWorkspaces`. Before starting an `agy` agent in a new worktree, add that exact path; listing a parent folder doesn't count.
+                - Reviewer prompts should state that the agent does the review itself.
+                - When waiting on a merge or another agent, stay idle until messaged instead of polling in a loop; agents report back to their manager using its literal terminal ID.
                 - Agents you start stay off the user's screen. Tell the user each one's terminal ID, and pass on any permission question it's stuck on. To show one, give it your own `herdr.space` label (from `hc get $HC_TERMINAL_ID`). The Herdr app, with its layouts and mods, runs on the user's desktop, not here.
               '';
             });
