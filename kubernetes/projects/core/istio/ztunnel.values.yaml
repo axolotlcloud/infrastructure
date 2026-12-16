@@ -55,9 +55,9 @@ podLabels: {}
 resources:
   requests:
     cpu: 200m
-    memory: 384Mi
+    memory: 512Mi
   limits:
-    memory: 384Mi
+    memory: 512Mi
 
 resourceQuotas:
   enabled: false
