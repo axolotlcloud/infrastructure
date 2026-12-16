@@ -988,6 +988,9 @@ def render_table(providers: list[dict[str, Any]], now: datetime) -> str:
         for idx, win in enumerate(windows):
             used_str, limit_str = _format_used_and_limit(win)
             reset_str = _format_reset(win.get("resets_at"), now)
+            if not win.get("resets_at") and win.get("used_percent") == 0:
+                # Rolling windows only get a reset time once usage starts.
+                reset_str = "starts on first use"
             row = (label if idx == 0 else "", win["name"], used_str, limit_str, reset_str)
             entries.append((label, row))
             data_rows.append(row)
