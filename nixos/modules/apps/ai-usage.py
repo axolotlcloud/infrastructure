@@ -882,73 +882,30 @@ def _format_reset(resets_at: str | None, now: datetime) -> str:
     return f"{local_dt.strftime('%Y-%m-%d %H:%M')} {tz_name} ({rel})"
 
 
-def _format_used_and_limit(win: dict[str, Any]) -> tuple[str, str]:
+def _format_used(win: dict[str, Any]) -> str:
     unit = win.get("unit")
     used = win.get("used")
-    limit = win.get("limit")
-    remaining = win.get("remaining")
     overage = win.get("overage")
     used_pct = win.get("used_percent")
-    rem_pct = win.get("remaining_percent")
-    unlimited = bool(win.get("unlimited"))
-    rate_limited = bool(win.get("rate_limited"))
+    has_used = isinstance(used, (int, float))
 
     if unit == "credits":
-        used_str = f"{_fmt_num(used)} credits" if isinstance(used, (int, float)) else "-"
-        if isinstance(overage, (int, float)) and overage > 0:
-            used_str = f"{used_str} (+{_fmt_num(overage)} over)"
-        limit_str = (
-            "unlimited"
-            if unlimited
-            else (_fmt_num(limit) if isinstance(limit, (int, float)) else "-")
-        )
-        return used_str, limit_str
-
-    if unit == "currency":
-        cur = str(win.get("currency") or "USD")
-        used_str = _fmt_money(float(used), cur) if isinstance(used, (int, float)) else "-"
+        used_str = f"{_fmt_num(used)} credits" if has_used else "-"
+    elif unit == "currency":
+        used_str = _fmt_money(float(used), str(win.get("currency") or "USD")) if has_used else "-"
         if isinstance(used_pct, (int, float)):
             used_str = f"{used_str} ({_fmt_pct(used_pct)})"
-        if unlimited or not isinstance(limit, (int, float)):
-            limit_str = "unlimited"
-        else:
-            limit_str = _fmt_money(float(limit), cur)
-            if isinstance(remaining, (int, float)):
-                limit_str = f"{limit_str} ({_fmt_money(float(remaining), cur)} left)"
-        return used_str, limit_str
+        return used_str
+    elif unit == "requests" and has_used:
+        used_str = _fmt_num(used)
+        if not win.get("unlimited") and isinstance(used_pct, (int, float)):
+            used_str = f"{used_str} ({_fmt_pct(used_pct)})"
+    else:
+        used_str = _fmt_pct(used_pct) if isinstance(used_pct, (int, float)) else "-"
 
-    if unit == "requests":
-        if unlimited:
-            used_str = _fmt_num(used) if isinstance(used, (int, float)) else "-"
-            return used_str, "unlimited"
-        if isinstance(used, (int, float)):
-            used_str = _fmt_num(used)
-            if isinstance(overage, (int, float)) and overage > 0:
-                used_str = f"{used_str} (+{_fmt_num(overage)} over)"
-            elif isinstance(used_pct, (int, float)):
-                used_str = f"{used_str} ({_fmt_pct(used_pct)})"
-        elif isinstance(used_pct, (int, float)):
-            used_str = _fmt_pct(used_pct)
-        else:
-            used_str = "-"
-
-        if isinstance(limit, (int, float)):
-            limit_str = _fmt_num(limit)
-            if isinstance(remaining, (int, float)):
-                limit_str = f"{limit_str} ({_fmt_num(remaining)} left)"
-        elif isinstance(rem_pct, (int, float)):
-            limit_str = f"{_fmt_pct(rem_pct)} left"
-        else:
-            limit_str = "-"
-        if rate_limited:
-            limit_str = f"{limit_str} [limited]"
-        return used_str, limit_str
-
-    used_str = _fmt_pct(used_pct) if isinstance(used_pct, (int, float)) else "-"
-    limit_str = f"{_fmt_pct(rem_pct)} left" if isinstance(rem_pct, (int, float)) else "-"
-    if rate_limited:
-        limit_str = f"{limit_str} [limited]"
-    return used_str, limit_str
+    if isinstance(overage, (int, float)) and overage > 0:
+        used_str = f"{used_str} (+{_fmt_num(overage)} over)"
+    return used_str
 
 
 def render_table(providers: list[dict[str, Any]], now: datetime) -> str:
@@ -967,7 +924,7 @@ def render_table(providers: list[dict[str, Any]], now: datetime) -> str:
             data_rows.append((label, "", "", ""))
             continue
         for idx, win in enumerate(windows):
-            used_str, _ = _format_used_and_limit(win)
+            used_str = _format_used(win)
             if win.get("rate_limited"):
                 used_str = f"{used_str} [limited]"
             reset_str = _format_reset(win.get("resets_at"), now)
