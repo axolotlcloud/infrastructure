@@ -499,7 +499,7 @@ def fetch_gemini(timeout: float) -> dict[str, Any]:
     raw_buckets = quota_resp.get("buckets") if isinstance(quota_resp, dict) else None
     if isinstance(raw_buckets, list):
         if not has_gemini_group:
-            gem_win = _summarize_model_buckets(raw_buckets, "gemini-", "5h (Gemini, per model)")
+            gem_win = _summarize_model_buckets(raw_buckets, "gemini-", "5h (Gemini)")
             if gem_win is not None:
                 windows.append(gem_win)
         if not windows:
