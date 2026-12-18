@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: satchel-bucket
   namespace: satchel
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: satchel
   storageClassName: rook-ceph-bucket

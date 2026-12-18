@@ -5,6 +5,8 @@ kind: ObjectBucketClaim
 metadata:
   name: yonder-media-bucket
   namespace: yonder
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: yonder-media
   storageClassName: rook-ceph-bucket

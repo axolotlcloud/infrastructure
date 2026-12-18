@@ -75,4 +75,4 @@ parameters:
 # Its still in Alpha support. Therefore, this option is not recommended for production use.
 #mounter: rbd-nbd
 allowVolumeExpansion: true
-reclaimPolicy: Delete
+reclaimPolicy: Retain

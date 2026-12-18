@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: grafana-backups-bucket
   namespace: grafana
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: grafana-backups
   storageClassName: rook-ceph-bucket-private

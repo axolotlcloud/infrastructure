@@ -3,6 +3,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: prowlarr-config
   namespace: prowlarr
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes:
   - ReadWriteOnce

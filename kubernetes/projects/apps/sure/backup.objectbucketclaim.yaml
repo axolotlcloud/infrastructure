@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: sure-backups-bucket
   namespace: sure
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: axolotl-sure-backups
   storageClassName: rook-ceph-bucket-private

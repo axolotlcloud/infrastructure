@@ -3,9 +3,8 @@ kind: StorageClass
 metadata:
   name: rook-ceph-bucket-private
 provisioner: rook-ceph.ceph.rook.io/bucket # driver:namespace:cluster
-# set the reclaim policy to delete the bucket and all objects
-# when its OBC is deleted.
-reclaimPolicy: Delete
+# Retain the bucket and its objects when an OBC is deleted.
+reclaimPolicy: Retain
 parameters:
   objectStoreName: axolotl-private-object-store
   objectStoreNamespace: rook-ceph # namespace:cluster

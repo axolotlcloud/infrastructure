@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: yonder-backups-bucket
   namespace: yonder
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: yonder-backups
   storageClassName: rook-ceph-bucket-private
