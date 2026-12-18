@@ -1,7 +1,9 @@
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
-  name: postgres
+  # CloudNativePG deletes a PodMonitor named after the Cluster when its own
+  # PodMonitor is disabled, so this one needs a different name.
+  name: postgres-metrics
   namespace: sure
 spec:
   selector:
