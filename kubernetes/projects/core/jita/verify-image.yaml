@@ -3,77 +3,107 @@
 # keylessly by the shared container-image workflow for axolotlcloud/jita.
 # Enforced with failurePolicy: Fail now that Kyverno runs HA and the policy
 # reports pass on v1.19.2.
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+#
+# These are CEL-based policies, which Kyverno 1.20 requires in place of the
+# legacy ClusterPolicy. Omitting spec.autogen checks Pods only, where the images
+# actually run; it does not generate rules for Pod controllers.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
-  name: jita-verify-image
-  annotations:
-    # Check Pods only, where the images actually run.
-    pod-policies.kyverno.io/autogen-controllers: none
+  name: jita-images-only
 spec:
-  background: false
+  validationActions:
+  - Deny
+  failurePolicy: Fail
+  evaluation:
+    background:
+      # Only admission requests need checking, not existing resources.
+      enabled: false
   webhookConfiguration:
     # Gives the policy its own webhook, so nothing outside jita waits on it.
-    matchConditions:
-    - name: jita-namespaces
-      expression: request.namespace in ['jita', 'jita-system']
-    failurePolicy: Fail
     timeoutSeconds: 30
-  rules:
-  - name: jita-images-only
-    match:
-      any:
-      - resources:
-          kinds:
-          - Pod
-          namespaces:
-          - jita
-          - jita-system
-    validate:
-      failureAction: Enforce
-      message: Pods in jita's namespaces may only run ghcr.io/axolotlcloud/jita images.
-      pattern:
-        spec:
-          =(initContainers):
-          - image: ghcr.io/axolotlcloud/jita*
-          =(ephemeralContainers):
-          - image: ghcr.io/axolotlcloud/jita*
-          containers:
-          - image: ghcr.io/axolotlcloud/jita*
-  - name: verify-provenance
-    match:
-      any:
-      - resources:
-          kinds:
-          - Pod
-          namespaces:
-          - jita
-          - jita-system
-    verifyImages:
-    - imageReferences:
-      - ghcr.io/axolotlcloud/jita*
-      type: SigstoreBundle
-      failureAction: Enforce
-      required: true
-      verifyDigest: true
-      # The kustomization pins the digest already.
-      mutateDigest: false
-      attestations:
-      - type: https://slsa.dev/provenance/v1
-        attestors:
-        - entries:
-          - keyless:
-              issuer: https://token.actions.githubusercontent.com
-              # The bundle verifier matches subject exactly, so the wildcard
-              # ref needs a regular expression.
-              subjectRegExp: ^https://github\.com/axolotlcloud/workflows/\.github/workflows/container-image\.yaml@.+$
-              rekor:
-                url: https://rekor.sigstore.dev
-        conditions:
-        - all:
-          - key: "{{ buildDefinition.externalParameters.workflow.repository }}"
-            operator: Equals
-            value: https://github.com/axolotlcloud/jita
-          - key: "{{ buildDefinition.externalParameters.workflow.ref }}"
-            operator: Equals
-            value: refs/tags/v*
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - pods
+      - pods/ephemeralcontainers
+  matchConditions:
+  - name: jita-namespaces
+    expression: request.namespace in ['jita', 'jita-system']
+  validations:
+  - message: Pods in jita's namespaces may only run ghcr.io/axolotlcloud/jita images.
+    expression: >-
+      object.spec.containers.all(c, c.image.startsWith('ghcr.io/axolotlcloud/jita')) && object.spec.?initContainers.orValue([]).all(c, c.image.startsWith('ghcr.io/axolotlcloud/jita')) && object.spec.?ephemeralContainers.orValue([]).all(c, c.image.startsWith('ghcr.io/axolotlcloud/jita'))
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: jita-verify-image
+spec:
+  validationActions:
+  - Deny
+  failurePolicy: Fail
+  evaluation:
+    background:
+      # Only admission requests need checking, not existing resources.
+      enabled: false
+  webhookConfiguration:
+    # Gives the policy its own webhook, so nothing outside jita waits on it.
+    timeoutSeconds: 30
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - pods
+      - pods/ephemeralcontainers
+  matchConditions:
+  - name: jita-namespaces
+    expression: request.namespace in ['jita', 'jita-system']
+  matchImageReferences:
+  - glob: ghcr.io/axolotlcloud/jita*
+  validationConfigurations:
+    required: true
+    verifyDigest: true
+    # The kustomization pins the digest already.
+    mutateDigest: false
+  variables:
+  # Check all container lists, not just regular containers.
+  - name: allImages
+    expression: images.containers + images.initContainers + images.ephemeralContainers
+  attestors:
+  - name: github
+    cosign:
+      keyless:
+        identities:
+        - issuer: https://token.actions.githubusercontent.com
+          # The verifier matches the subject exactly, so the wildcard ref
+          # needs a regular expression.
+          subjectRegExp: ^https://github\.com/axolotlcloud/workflows/\.github/workflows/container-image\.yaml@.+$
+      ctlog:
+        url: https://rekor.sigstore.dev
+  attestations:
+  - name: provenance
+    intoto:
+      type: https://slsa.dev/provenance/v1
+  validations:
+  - message: >-
+      jita images must carry a valid SLSA provenance attestation from jita's release workflow.
+    expression: >-
+      variables.allImages.all(image,
+        verifyAttestationSignatures(image, attestations.provenance, [attestors.github]) > 0 &&
+        extractPayload(image, attestations.provenance).predicate.buildDefinition.externalParameters.workflow.repository == 'https://github.com/axolotlcloud/jita' &&
+        extractPayload(image, attestations.provenance).predicate.buildDefinition.externalParameters.workflow.ref.startsWith('refs/tags/v')
+      )
