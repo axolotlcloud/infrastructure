@@ -4,8 +4,8 @@ kind: Kustomization
 namespace: argocd
 resources:
 - ./entra
-- https://raw.githubusercontent.com/argoproj/argo-cd/v3.0.12/manifests/ha/install.yaml
-- https://raw.githubusercontent.com/argoproj-labs/argocd-image-updater/v1.3.0/config/install.yaml
+- https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/ha/install.yaml
+- https://raw.githubusercontent.com/argoproj-labs/argocd-image-updater/v1.5.1/config/install.yaml
 - ./apps.appproject.yaml
 - ./axolotl-cluster.secret.yaml
 - ./core.appproject.yaml
@@ -14,10 +14,8 @@ resources:
 - ./namespace.yaml
 - ./root.appproject.yaml
 
-patchesStrategicMerge:
-- ./configmap.yaml
-
 patches:
+- path: ./configmap.yaml
 - target:
     kind: NetworkPolicy
     name: argocd-application-controller-network-policy
@@ -37,7 +35,7 @@ patches:
 - target:
     kind: NetworkPolicy
     name: argocd-redis-ha-proxy-network-policy
-  path: ../../../common/networkpolicy/networkpolicyi1.patch.yaml
+  path: ../../../common/networkpolicy/networkpolicyi2.patch.yaml
 - target:
     kind: NetworkPolicy
     name: argocd-redis-ha-server-network-policy
