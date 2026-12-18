@@ -20,9 +20,9 @@ traceSampling: 1.0
 resources:
   requests:
     cpu: 500m
-    memory: 2048Mi
+    memory: 512Mi
   limits:
-    memory: 2048Mi
+    memory: 512Mi
 
 # Set to `type: RuntimeDefault` to use the default profile if available.
 seccompProfile:
@@ -416,10 +416,10 @@ global:
     resources:
       requests:
         cpu: 100m
-        memory: 512Mi
+        memory: 384Mi
       limits:
         cpu: null
-        memory: 512Mi
+        memory: 384Mi
 
     # Default port for Pilot agent health checks. A value of 0 will disable health checking.
     statusPort: 15020

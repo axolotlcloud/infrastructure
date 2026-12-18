@@ -39,11 +39,11 @@ redisOperator:
 
 resources:
   limits:
-    cpu: 500m
-    memory: 500Mi
+    cpu: null
+    memory: 128Mi
   requests:
     cpu: 500m
-    memory: 500Mi
+    memory: 128Mi
 
 replicas: 1
 
