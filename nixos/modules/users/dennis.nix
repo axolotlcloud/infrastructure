@@ -77,6 +77,14 @@
           };
         };
 
+        # Default OpenCode to the cheap model agents can use freely.
+        xdg.configFile."opencode/opencode.json".text = ''
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "model": "opencode-go/deepseek-v4.1-flash"
+          }
+        '';
+
         home.file = {
           # ~/chat is where general conversations start, away from any repo.
           # AGENTS.md is read by agy, codex, copilot, opencode, and pi; Claude
@@ -124,7 +132,7 @@
                 - Prometheus and Loki are reachable read-only through `kubectl get --raw` at `/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/...` and `/api/v1/namespaces/loki/services/http:loki-gateway:http-metrics/proxy/...`.
                 - You run in herdr: the user can watch and take over your terminal from the Herdr app on their desktop, iPhone, and iPad. `hc` controls it; read `hc --skill` before using it.
                 - Hand real units of work to other agents with `hc run --bg`, each in its own worktree. Keep built-in subagents for quick read-only lookups.
-                - Prefer `agy` (Antigravity) for delegated agents: Gemini 4 Neon for most work, and Claude Opus for reviews (which uses a separate quota group). Check quotas with `ai-usage`, and fall back to Copilot or OpenCode only when `agy`'s quota is low; use OpenCode only with cheap models.
+                - Prefer `agy` (Antigravity) for delegated agents: Gemini 4 Neon for most work, and Claude Opus only for important reviews (its quota group is small). Hand well-scoped work that's easy to check, such as small fixes, version bumps, tests, docs, research, and post-sync checks, to DeepSeek V4.1 Flash through OpenCode, which is cheap enough to use freely: `opencode --auto --prompt "<task>"`; it stays open and can take follow-up messages. Check its results, and keep security-sensitive changes (access control, network policy, secrets) on Gemini or GPT. Check quotas with `ai-usage`, and fall back to Copilot when `agy`'s quota is low.
                 - `agy` prompts to trust any folder not listed verbatim in `~/.gemini/antigravity-cli/settings.json` under `trustedWorkspaces`. Before starting an `agy` agent in a new worktree, add that exact path; listing a parent folder doesn't count.
                 - Reviewer prompts should state that the agent does the review itself.
                 - When waiting on a merge or another agent, stay idle until messaged instead of polling in a loop; agents report back to their manager using its literal terminal ID.
