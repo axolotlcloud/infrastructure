@@ -1,0 +1,32 @@
+# Blocks pod egress across all namespaces (including KubeVirt VMs such as the
+# devbox) to the out-of-band management VLAN (10.0.99.0/24, the NanoKVMs).
+# Cilium masquerades pod egress to the node's IP, so the router firewall cannot
+# tell pods apart from nodes; this policy closes that gap.
+#
+# enableDefaultDeny is explicitly false for both egress and ingress so selected
+# endpoints do not enter default-deny mode. In Cilium 1.17, omitting it defaults
+# egress default-deny to true on any policy with egress or egressDeny rules,
+# which would cut cluster-wide egress.
+#
+# Host-network pods and the nodes themselves are not covered by endpointSelector
+# (covering them requires Cilium's host firewall, which is not enabled).
+#
+# Future exception: a jita NanoKVM provider will need narrow access to
+# 10.0.99.0/24. In Cilium, deny rules always take precedence over allow rules,
+# so an allow policy cannot override this deny. Instead, narrow endpointSelector
+# below to exclude that one workload (for example, with a matchExpressions
+# DoesNotExist or NotIn requirement on a dedicated label) and restrict it with
+# its own CiliumNetworkPolicy.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: deny-oobm-egress
+spec:
+  description: Blocks pod egress to the out-of-band management VLAN (10.0.99.0/24)
+  enableDefaultDeny:
+    egress: false
+    ingress: false
+  endpointSelector: {}
+  egressDeny:
+  - toCIDR:
+    - 10.0.99.0/24
