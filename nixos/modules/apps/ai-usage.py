@@ -8,7 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
+import re
 import sqlite3
+import subprocess
 import sys
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -374,6 +376,24 @@ def _summarize_model_buckets(
     )
 
 
+def _agy_version() -> str:
+    # Fall back to the last known version if the installed agy can't be queried.
+    try:
+        result = subprocess.run(
+            ["agy", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "1.5.21"
+    version = result.stdout.strip()
+    if not re.fullmatch(r"\d+(?:\.\d+)+", version):
+        return "1.5.21"
+    return version
+
+
 def fetch_gemini(timeout: float) -> dict[str, Any]:
     token_path = os.path.expanduser("~/.gemini/antigravity-cli/antigravity-oauth-token")
     try:
@@ -401,7 +421,7 @@ def fetch_gemini(timeout: float) -> dict[str, Any]:
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
-        "User-Agent": "antigravity/cli/1.5.21 (os_type=linux; arch=amd64)",
+        "User-Agent": f"antigravity/cli/{_agy_version()} (os_type=linux; arch=amd64)",
     }
 
     try:
