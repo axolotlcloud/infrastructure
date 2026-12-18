@@ -20,3 +20,7 @@ patches:
       value: v1alpha1
     - op: remove
       path: /spec/versions/0
+- target:
+    kind: Namespace
+    name: cdi
+  path: ../../../common/jita/sensitive-namespace.patch.yaml

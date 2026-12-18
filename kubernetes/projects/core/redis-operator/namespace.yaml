@@ -4,3 +4,4 @@ metadata:
   name: redis-operator
   labels:
     istio.io/dataplane-mode: ambient
+    jita.axolotl.cloud/sensitive: "true"

@@ -5,3 +5,9 @@ resources:
 - ./kube-prometheus/build.yaml
 - ./ciliumnetworkpolicy.yaml
 - ./grafanadatasource.yaml
+
+patches:
+- target:
+    kind: Namespace
+    name: monitoring
+  path: ../../../common/jita/sensitive-namespace.patch.yaml
