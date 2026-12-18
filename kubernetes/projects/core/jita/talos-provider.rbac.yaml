@@ -1,0 +1,48 @@
+# Credential delivery RBAC for jita-talos-provider in the devbox namespace
+# (matching --talos-credential-namespaces=devbox). Only short-lived os:reader
+# talosconfig Secrets and single-secret read bindings are created here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jita-talos-provider-credentials
+  namespace: devbox
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resources:
+  - roles
+  - rolebindings
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jita-talos-provider-credentials
+  namespace: devbox
+  labels:
+    app.kubernetes.io/part-of: jita
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: jita-talos-provider-credentials
+subjects:
+- kind: ServiceAccount
+  name: jita-talos-provider
+  namespace: jita-system

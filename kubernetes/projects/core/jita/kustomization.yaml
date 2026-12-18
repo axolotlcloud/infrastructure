@@ -1,12 +1,16 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# jita's base and web interface. Keep both refs, the image tag and digest, and
-# the jita flake input in nixos/ on the same release.
+# jita's base, web interface, and Talos provider. Keep all refs, the image tag
+# and digest, and the jita flake input in nixos/ on the same release.
 resources:
-- https://github.com/axolotlcloud/jita/deploy?ref=v0.2.1
-- https://github.com/axolotlcloud/jita/deploy/web?ref=v0.2.1
+- https://github.com/axolotlcloud/jita/deploy?ref=v0.3.1
+- https://github.com/axolotlcloud/jita/deploy/web?ref=v0.3.1
+- https://github.com/axolotlcloud/jita/deploy/providers/talos?ref=v0.3.1
 - ./accesscatalog.clusterpolicy.yaml
+- ./cnpg-backup.clusterrole.yaml
+- ./devbox-migrate.clusterrole.yaml
+- ./devbox-migrate.validatingadmissionpolicy.yaml
 - ./discord.sealedsecret.yaml
 - ./entra
 - ./entra-id.identitysource.yaml
@@ -16,18 +20,21 @@ resources:
 - ./node-maintainer.clusterrole.yaml
 - ./poddisruptionbudgets.yaml
 - ./session.sealedsecret.yaml
+- ./talos-ca.sealedsecret.yaml
+- ./talos-provider.pvc.yaml
+- ./talos-provider.rbac.yaml
 - ./verify-image.yaml
 
 images:
 - name: ghcr.io/axolotlcloud/jita
-  newTag: 0.2.1
-  digest: sha256:7a7f67119f434d94f337617aaca10547dcad953ba18aea57ab9cc70940fd9826
+  newTag: 0.3.1
+  digest: sha256:21797edaaacacb716211b4a4ed398b091d3bf1f3faaa813db739703eb6a8a081
 
 patches:
 # Our grant roles replace the rules of jita's sample roles.
 - path: ./clusterroles.yaml
-# Allow jita-controller to bind jita-node-maintainer. The test fails the build
-# if a jita release moves the bind rule.
+# Allow jita-controller to bind custom grant roles defined outside jita's sample
+# roles. The tests fail the build if a jita release moves the bind rule.
 - target:
     kind: ClusterRole
     name: jita-controller
@@ -41,6 +48,28 @@ patches:
     - op: add
       path: /rules/6/resourceNames/-
       value: jita-node-maintainer
+    - op: add
+      path: /rules/6/resourceNames/-
+      value: jita-devbox-migrate
+    - op: add
+      path: /rules/6/resourceNames/-
+      value: jita-cnpg-backup
+# Credential delivery is scoped strictly to devbox (talos-provider.rbac.yaml);
+# remove the unused upstream credential RBAC in the jita namespace.
+- patch: |-
+    $patch: delete
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: jita-talos-provider-credentials
+      namespace: jita
+- patch: |-
+    $patch: delete
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: jita-talos-provider-credentials
+      namespace: jita
 - target:
     kind: Namespace
   patch: |
@@ -49,6 +78,7 @@ patches:
       value:
         istio.io/dataplane-mode: ambient
 - path: ./controller.deployment.yaml
+- path: ./talos-provider.deployment.yaml
 - path: ./web.deployment.yaml
 - target:
     kind: Namespace

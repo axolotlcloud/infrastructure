@@ -3,7 +3,7 @@
 This repository declares all of Axolotl Cloud. It's public, and merging to `main` deploys it.
 
 - `kubernetes/`: Argo CD apps. `kubernetes/projects/root/bootstrap/applicationset.yaml` turns every directory in `kubernetes/projects/{core,apps}/` into an app, named after the directory, that syncs automatically on merge.
-- `talos/`: patches for the Talos machine configs of the three nodes.
+- `talos/`: patches for the Talos machine configs of the three nodes. Follow `talos/maintenance.md` for agent-run Talos and Kubernetes maintenance via jita.
 - `network/`: OpenTofu for the MikroTik router and switch. Only maintainers run `tofu apply`.
 - `nixos/`: the devbox VM's NixOS config. comin deploys it within about a minute of a merge.
 - `ansible/`: the printer's AirPrint bridge.

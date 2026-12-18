@@ -1,0 +1,20 @@
+# Persistent storage for etcd snapshots taken by jita-talos-provider's Tier 2
+# EtcdSnapshot controller. Snapshots are written atomically with mode 0600 and
+# never exposed to requesters.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: jita-talos-etcd-snapshots
+  namespace: jita-system
+  labels:
+    app.kubernetes.io/name: jita-talos-provider
+    app.kubernetes.io/part-of: jita
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  storageClassName: rook-ceph-block
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

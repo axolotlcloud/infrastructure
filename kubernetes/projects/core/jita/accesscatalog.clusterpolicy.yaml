@@ -2,11 +2,15 @@
 # the approvers, who approve them at https://jita.axolotl.cloud. Approvers are
 # the members of the jita-approvers Entra group, whose object ID only exists
 # once Crossplane has created it. Until then, there's no catalog and jita
-# denies every request. No grant reaches namespaces labeled
-# jita.axolotl.cloud/protected (jita's own and devbox), kube-node-lease, or
-# kube-public. Everyday grants also skip kube-system and namespaces labeled
+# denies every request. Namespaced grants skip namespaces labeled
+# jita.axolotl.cloud/protected (jita's own and devbox), kube-node-lease, and
+# kube-public, except devbox-migrate, which explicitly allowlists only devbox
+# for creating VirtualMachineInstanceMigrations targeting the devbox VMI.
+# Everyday grants also skip kube-system and namespaces labeled
 # jita.axolotl.cloud/sensitive, whose workloads hold credentials that reach
 # beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
+# Talos diagnostics use os:reader client certificates, while mutating Talos
+# operations run inside jita-talos-provider and require a fresh sign-in.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -55,7 +59,10 @@ spec:
             - secrets-reader
             - pod-operator
             - pod-exec
-          # Admin grants need a sign-in from the last five minutes.
+            - cnpg-backup
+            - devbox-migrate
+            - talos-cluster-reader
+          # Admin and mutating Talos grants need a sign-in from the last five minutes.
           - name: admin-approvers
             source: entra-id
             when:
@@ -70,6 +77,11 @@ spec:
             - namespace-admin
             - node-maintainer
             - cluster-admin
+            - talos-etcd-snapshot
+            - talos-reboot
+            - talos-upgrade-os
+            - talos-upgrade-k8s
+            - talos-clear-fence
           grants:
           - name: secrets-reader
             provider: kubernetes
@@ -106,6 +118,27 @@ spec:
             config:
               clusterRole: jita-pod-exec
               namespaceSelector: *everyday
+          - name: cnpg-backup
+            provider: kubernetes
+            target: Required
+            defaultDuration: 15m
+            maxDuration: 1h
+            config:
+              clusterRole: jita-cnpg-backup
+              namespaceSelector: *everyday
+          - name: devbox-migrate
+            provider: kubernetes
+            target: Required
+            defaultDuration: 15m
+            maxDuration: 1h
+            config:
+              clusterRole: jita-devbox-migrate
+              namespaceSelector:
+                matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values:
+                  - devbox
           - name: namespace-admin
             provider: kubernetes
             target: Required
@@ -136,3 +169,65 @@ spec:
             maxDuration: 1h
             config:
               clusterRole: cluster-admin
+          - name: talos-cluster-reader
+            provider: talos
+            target: None
+            defaultDuration: 15m
+            maxDuration: 30m
+            config:
+              roles:
+              - os:reader
+              endpoints: &talos-nodes
+                axolotl-0: 10.0.10.10:50000
+                axolotl-1: 10.0.10.11:50000
+                axolotl-2: 10.0.10.12:50000
+          - name: talos-etcd-snapshot
+            provider: talos
+            target: Required
+            defaultDuration: 15m
+            maxDuration: 30m
+            config:
+              mode: controller
+              operation: EtcdSnapshot
+              endpoints: *talos-nodes
+              maxSnapshotBytes: 2147483648
+          - name: talos-reboot
+            provider: talos
+            target: Required
+            defaultDuration: 15m
+            maxDuration: 1h
+            config:
+              mode: controller
+              operation: Reboot
+              endpoints: *talos-nodes
+              allowPowercycle: true
+          - name: talos-upgrade-os
+            provider: talos
+            target: Required
+            defaultDuration: 30m
+            maxDuration: 2h
+            config:
+              mode: controller
+              operation: UpgradeOS
+              endpoints: *talos-nodes
+              allowedImagePattern: '^factory\.talos\.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1\.[0-9]+\.[0-9]+$'
+              maxMinorStep: 1
+          - name: talos-upgrade-k8s
+            provider: talos
+            target: Required
+            defaultDuration: 30m
+            maxDuration: 2h
+            config:
+              mode: controller
+              operation: UpgradeK8s
+              endpoints: *talos-nodes
+              maxMinorStep: 1
+          - name: talos-clear-fence
+            provider: talos
+            target: Required
+            defaultDuration: 15m
+            maxDuration: 30m
+            config:
+              mode: controller
+              operation: ClearFence
+              endpoints: *talos-nodes

@@ -4,13 +4,15 @@
 { inputs, ... }:
 {
   flake-file.inputs.jita = {
-    url = "github:axolotlcloud/jita/v0.2.1";
+    url = "github:axolotlcloud/jita/v0.3.1";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
   den.aspects.dennis.homeManager =
     { pkgs, ... }:
     {
-      home.packages = [ inputs.jita.packages.${pkgs.stdenv.hostPlatform.system}.jita ];
+      home.packages = [
+        inputs.jita.packages.${pkgs.stdenv.hostPlatform.system}.jita
+      ];
     };
 }

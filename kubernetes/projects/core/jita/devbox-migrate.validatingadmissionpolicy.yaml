@@ -1,0 +1,34 @@
+# Restricts the devbox ServiceAccount to creating VirtualMachineInstanceMigration
+# objects targeting only the devbox VMI in the devbox namespace.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-devbox-migrate
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - kubevirt.io
+      apiVersions:
+      - "*"
+      operations:
+      - CREATE
+      resources:
+      - virtualmachineinstancemigrations
+  validations:
+  - expression: request.userInfo.username != 'system:serviceaccount:devbox:devbox' || (has(object.spec) && has(object.spec.vmiName) && object.spec.vmiName == 'devbox')
+    message: devbox may only create VirtualMachineInstanceMigration objects for the devbox VMI
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-devbox-migrate
+spec:
+  policyName: jita-devbox-migrate
+  validationActions:
+  - Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: devbox

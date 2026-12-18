@@ -1,0 +1,16 @@
+# Namespaced grant role for triggering manual CloudNativePG backups in an
+# everyday application namespace. Grants no access to Secrets, Pods, or cluster
+# configuration.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: jita-cnpg-backup
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+- apiGroups:
+  - postgresql.cnpg.io
+  resources:
+  - backups
+  verbs:
+  - create
