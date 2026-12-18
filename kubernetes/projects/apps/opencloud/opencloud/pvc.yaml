@@ -3,6 +3,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: opencloud-data
   namespace: opencloud
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   storageClassName: rook-ceph-fs
   accessModes:

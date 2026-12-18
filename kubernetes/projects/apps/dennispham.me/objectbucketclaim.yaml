@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: dennispham-me-bucket
   namespace: dennispham-me
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: dennispham-me
   storageClassName: rook-ceph-bucket

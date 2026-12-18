@@ -3,6 +3,8 @@ kind: VirtualMachine
 metadata:
   name: devbox
   namespace: devbox
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   runStrategy: Always
   dataVolumeTemplates:

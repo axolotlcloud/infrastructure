@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: immich-backups-bucket
   namespace: immich
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: immich-backups
   storageClassName: rook-ceph-bucket-private

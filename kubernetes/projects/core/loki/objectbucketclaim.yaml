@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: loki-chunks-bucket
   namespace: loki
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: axolotl-infra-loki-chunks
   storageClassName: rook-ceph-bucket
@@ -14,6 +16,8 @@ kind: ObjectBucketClaim
 metadata:
   name: loki-ruler-bucket
   namespace: loki
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: axolotl-infra-loki-ruler
   storageClassName: rook-ceph-bucket

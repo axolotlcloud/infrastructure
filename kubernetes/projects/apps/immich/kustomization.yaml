@@ -72,3 +72,11 @@ patches:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: machine-learning
+- patch: |
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: immich-machine-learning
+      namespace: immich
+      annotations:
+        argocd.argoproj.io/sync-options: Prune=false,Delete=false

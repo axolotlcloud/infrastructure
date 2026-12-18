@@ -3,6 +3,8 @@ kind: ObjectBucketClaim
 metadata:
   name: jellyseerr-backups-bucket
   namespace: jellyseerr
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   bucketName: jellyseerr-backups
   storageClassName: rook-ceph-bucket-private

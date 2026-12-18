@@ -21,6 +21,9 @@ spec:
       - list:
           elements:
           - autoSyncExclusions: []
+            # ServerSideDiff dry-run rejects immutable StorageClass.reclaimPolicy updates;
+            # ApplyOutOfSyncOnly keeps Force=true,Replace=true from recreating them on later syncs.
+            serverSideDiffExclusions: [rook-ceph]
   template:
     metadata:
       name: '{{ .values.app }}'
@@ -38,10 +41,22 @@ spec:
         syncOptions:
         - ServerSideApply=true
   templatePatch: |
-    {{- if not (has .values.app .autoSyncExclusions) }}
+    {{- if has .values.app .serverSideDiffExclusions }}
+    metadata:
+      annotations:
+        argocd.argoproj.io/compare-options: ServerSideDiff=false
+    {{- end }}
+    {{- if or (has .values.app .serverSideDiffExclusions) (not (has .values.app .autoSyncExclusions)) }}
     spec:
       syncPolicy:
+        {{- if has .values.app .serverSideDiffExclusions }}
+        syncOptions:
+        - ServerSideApply=true
+        - ApplyOutOfSyncOnly=true
+        {{- end }}
+        {{- if not (has .values.app .autoSyncExclusions) }}
         automated:
           prune: true
           selfHeal: true
+        {{- end }}
     {{- end }}

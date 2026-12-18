@@ -4,7 +4,7 @@ metadata:
   name: devbox-home
   namespace: devbox
   annotations:
-    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   storageClassName: rook-ceph-block
   accessModes:
