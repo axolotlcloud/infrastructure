@@ -9,6 +9,7 @@ resources:
 - ./externalsecret.yaml
 - ./httproute.yaml
 - ./namespace.yaml
+- ./postgres.podmonitor.yaml
 - ./postgres.scheduledbackup.yaml
 - ./postgres.yaml
 - ./pvc.yaml

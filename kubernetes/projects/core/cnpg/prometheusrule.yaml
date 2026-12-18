@@ -1,0 +1,82 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cnpg-default-alerts
+  namespace: cnpg-system
+spec:
+  groups:
+  - name: cnp-default.rules
+    rules:
+    - alert: LongRunningTransaction
+      annotations:
+        description: Pod {{ $labels.pod }} is taking more than 5 minutes (300 seconds) for a query.
+        summary: A query is taking longer than 5 minutes.
+      expr: |-
+        cnpg_backends_max_tx_duration_seconds > 300
+      for: 1m
+      labels:
+        severity: warning
+    - alert: BackendsWaiting
+      annotations:
+        description: Pod {{ $labels.pod }} has been waiting for longer than 5 minutes.
+        summary: A backend is waiting for longer than 5 minutes.
+      expr: |-
+        cnpg_backends_waiting_total > 300
+      for: 1m
+      labels:
+        severity: warning
+    - alert: PGDatabaseXidAge
+      annotations:
+        description: Over 300,000,000 transactions from the frozen XID on pod {{ $labels.pod }}.
+        summary: Number of transactions from the frozen XID to the current one is too high.
+      expr: |-
+        cnpg_pg_database_xid_age > 300000000
+      for: 1m
+      labels:
+        severity: warning
+    - alert: PGReplication
+      annotations:
+        description: Standby is lagging behind by over 300 seconds (5 minutes).
+        summary: The standby is lagging behind the primary.
+      expr: |-
+        cnpg_pg_replication_lag > 300
+      for: 1m
+      labels:
+        severity: warning
+    - alert: LastFailedArchiveTime
+      annotations:
+        description: Archiving failed for {{ $labels.pod }}.
+        summary: The last WAL archive failure is newer than the last successful archive.
+      expr: |-
+        (cnpg_pg_stat_archiver_last_failed_time - cnpg_pg_stat_archiver_last_archived_time) > 1
+        and on(namespace, pod) cnpg_pg_replication_in_recovery == 0
+      for: 1m
+      labels:
+        severity: warning
+    - alert: BackupFailed
+      annotations:
+        description: The last backup for {{ $labels.namespace }}/{{ $labels.pod }} failed.
+        summary: The last backup attempt failed.
+      expr: |-
+        cnpg_collector_last_failed_backup_timestamp > cnpg_collector_last_available_backup_timestamp
+      for: 1m
+      labels:
+        severity: warning
+    - alert: DatabaseDeadlockConflicts
+      annotations:
+        description: There have been over 10 deadlocks in the last hour in {{ $labels.pod }}.
+        summary: The database has too many deadlock conflicts.
+      expr: |-
+        increase(cnpg_pg_stat_database_deadlocks[1h]) > 10
+      for: 1m
+      labels:
+        severity: warning
+    - alert: ReplicaFailingReplication
+      annotations:
+        description: Replica {{ $labels.pod }} is failing to replicate.
+        summary: The replica is failing to replicate.
+      expr: |-
+        cnpg_pg_replication_in_recovery > cnpg_pg_replication_is_wal_receiver_up
+      for: 1m
+      labels:
+        severity: warning
