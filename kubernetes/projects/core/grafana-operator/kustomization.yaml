@@ -19,3 +19,7 @@ patches:
       path: /metadata/labels
       value:
         istio.io/dataplane-mode: ambient
+- target:
+    kind: Namespace
+    name: grafana
+  path: ../../../common/jita/sensitive-namespace.patch.yaml

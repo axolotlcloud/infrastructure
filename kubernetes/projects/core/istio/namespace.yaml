@@ -12,3 +12,4 @@ metadata:
   name: istio-ingress
   labels:
     istio.io/dataplane-mode: ambient
+    jita.axolotl.cloud/sensitive: "true"
