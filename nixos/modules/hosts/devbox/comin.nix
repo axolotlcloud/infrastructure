@@ -15,11 +15,16 @@
       # resume, and trigger deployments. It goes in a directory that only root
       # and the comin group can enter.
       socket = "/run/comin/grpc.sock";
-      cominConfig =
-        (import "${inputs.comin}/nix/comin-config.nix" { inherit config lib pkgs; }).cominConfig
-        // {
-          grpc.unix_socket_path = socket;
-        };
+      upstreamConfig =
+        (import "${inputs.comin}/nix/comin-config.nix" { inherit config lib pkgs; }).cominConfig;
+      cominConfig = upstreamConfig // {
+        grpc.unix_socket_path = socket;
+        # The module always adds a testing-<hostname> branch, which anyone who
+        # can push a branch could use to deploy as root. Only main deploys.
+        remotes = map (
+          remote: remote // { branches = { inherit (remote.branches) main; }; }
+        ) upstreamConfig.remotes;
+      };
 
       reportCheckRuns = pkgs.writeShellApplication {
         name = "comin-check-run";
