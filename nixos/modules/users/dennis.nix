@@ -128,7 +128,7 @@
                 - `agy` prompts to trust any folder not listed verbatim in `~/.gemini/antigravity-cli/settings.json` under `trustedWorkspaces`. Before starting an `agy` agent in a new worktree, add that exact path; listing a parent folder doesn't count.
                 - Reviewer prompts should state that the agent does the review itself.
                 - When waiting on a merge or another agent, stay idle until messaged instead of polling in a loop; agents report back to their manager using its literal terminal ID.
-                - Agents you start stay off the user's screen. Tell the user each one's terminal ID, and pass on any permission question it's stuck on. To show one, give it your own `herdr.space` label (from `hc get $HC_TERMINAL_ID`). The Herdr app, with its layouts and mods, runs on the user's desktop, not here.
+                - Agents you start stay off the user's screen, except managers that run their own agents: show each manager as soon as you start it by giving it your own `herdr.space` label (from `hc get $HC_TERMINAL_ID`). Tell the user each agent's terminal ID, and pass on any permission question it's stuck on. The Herdr app, with its layouts and mods, runs on the user's desktop, not here.
               '';
             });
 
