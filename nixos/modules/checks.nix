@@ -5,7 +5,7 @@
   perSystem =
     { config, pkgs, ... }:
     let
-      # Upstream release binaries, so builds match Argo CD v3.0.12
+      # Upstream release binaries, so builds match Argo CD v3.6.7
       # (hack/tool-versions.sh) rather than whatever nixpkgs ships.
       release =
         {
@@ -24,16 +24,16 @@
 
       kustomize = release rec {
         pname = "kustomize";
-        version = "5.6.0";
+        version = "5.8.3";
         url = "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${version}/kustomize_v${version}_linux_amd64.tar.gz";
-        sha256 = "54e4031ddc4e7fc59e408da29e7c646e8e57b8088c51b84b3df0864f47b5148f";
+        sha256 = "cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61";
       };
 
       helm = release rec {
         pname = "helm";
-        version = "3.17.1";
+        version = "4.3.3";
         url = "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz";
-        sha256 = "3b66f3cd28409f29832b1b35b43d9922959a32d795003149707fea84cbcd4469";
+        sha256 = "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656";
         path = "linux-amd64/helm";
       };
 
