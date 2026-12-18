@@ -1,0 +1,373 @@
+# Generates the default AccessCatalog: the grants the devbox can request, and
+# the approvers, who approve them at https://jita.axolotl.cloud. Approvers are
+# the members of the jita-approvers Entra group, whose object ID only exists
+# once Crossplane has created it. Until then, there's no catalog and jita
+# denies every request. Namespaced grants skip namespaces labeled
+# jita.axolotl.cloud/protected (jita's own and devbox), kube-node-lease, and
+# kube-public, except devbox-migrate, which explicitly allowlists only devbox
+# for creating VirtualMachineInstanceMigrations targeting the devbox VMI.
+# Everyday grants also skip kube-system and namespaces labeled
+# jita.axolotl.cloud/sensitive, whose workloads hold credentials that reach
+# beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
+# Talos diagnostics use os:reader client certificates, while mutating Talos
+# operations run inside jita-talos-provider and require a fresh sign-in.
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: jita-accesscatalog
+  annotations:
+    # After jita's CRDs.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+    orphanDownstreamOnPolicyDelete:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - groups.azuread.upbound.io
+      apiVersions:
+      - v1beta2
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - groups
+      - groups/status
+      resourceNames:
+      - jita-approvers
+  variables:
+  - name: objectId
+    expression: object.status.atProvider.objectId
+  generate:
+  - expression: >-
+      generator.Apply('', [
+        {
+          "apiVersion": dyn("jita.axolotl.cloud/v1alpha1"),
+          "kind": dyn("AccessCatalog"),
+          "metadata": dyn({
+            "name": "default"
+          }),
+          "spec": dyn({
+            "subjects": dyn([
+              dyn({
+                "name": "devbox",
+                "source": "kubernetes",
+                "when": dyn([
+                  dyn({
+                    "claim": "username",
+                    "values": dyn(["system:serviceaccount:devbox:devbox"])
+                  })
+                ]),
+                "grants": dyn(["*"])
+              })
+            ]),
+            "approvers": dyn([
+              dyn({
+                "name": "approvers",
+                "source": "entra-id",
+                "when": dyn([
+                  dyn({
+                    "claim": "groups",
+                    "values": dyn([variables.objectId])
+                  })
+                ]),
+                "subjects": dyn(["*"]),
+                "grants": dyn(["secrets-reader", "pod-operator", "pod-exec", "cnpg-backup", "devbox-migrate", "talos-cluster-reader"])
+              }),
+              dyn({
+                "name": "admin-approvers",
+                "source": "entra-id",
+                "when": dyn([
+                  dyn({
+                    "claim": "groups",
+                    "values": dyn([variables.objectId])
+                  }),
+                  dyn({
+                    "claim": "auth_time",
+                    "maxAge": "5m"
+                  })
+                ]),
+                "subjects": dyn(["*"]),
+                "grants": dyn(["namespace-admin", "node-maintainer", "cluster-admin", "talos-etcd-snapshot", "talos-reboot", "talos-upgrade-os", "talos-upgrade-k8s", "talos-clear-fence"])
+              })
+            ]),
+            "grants": dyn([
+              dyn({
+                "name": "secrets-reader",
+                "provider": "kubernetes",
+                "target": "Required",
+                "defaultDuration": "30m",
+                "maxDuration": "2h",
+                "config": dyn({
+                  "clusterRole": "jita-secrets-reader",
+                  "namespaceSelector": dyn({
+                    "matchExpressions": dyn([
+                      dyn({
+                        "key": "jita.axolotl.cloud/protected",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "jita.axolotl.cloud/sensitive",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "kubernetes.io/metadata.name",
+                        "operator": "NotIn",
+                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
+                      })
+                    ])
+                  })
+                })
+              }),
+              dyn({
+                "name": "pod-operator",
+                "provider": "kubernetes",
+                "target": "Required",
+                "defaultDuration": "30m",
+                "maxDuration": "4h",
+                "config": dyn({
+                  "clusterRole": "jita-pod-operator",
+                  "namespaceSelector": dyn({
+                    "matchExpressions": dyn([
+                      dyn({
+                        "key": "jita.axolotl.cloud/protected",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "jita.axolotl.cloud/sensitive",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "kubernetes.io/metadata.name",
+                        "operator": "NotIn",
+                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
+                      })
+                    ])
+                  })
+                })
+              }),
+              dyn({
+                "name": "pod-exec",
+                "provider": "kubernetes",
+                "target": "Required",
+                "defaultDuration": "30m",
+                "maxDuration": "2h",
+                "config": dyn({
+                  "clusterRole": "jita-pod-exec",
+                  "namespaceSelector": dyn({
+                    "matchExpressions": dyn([
+                      dyn({
+                        "key": "jita.axolotl.cloud/protected",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "jita.axolotl.cloud/sensitive",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "kubernetes.io/metadata.name",
+                        "operator": "NotIn",
+                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
+                      })
+                    ])
+                  })
+                })
+              }),
+              dyn({
+                "name": "cnpg-backup",
+                "provider": "kubernetes",
+                "target": "Required",
+                "defaultDuration": "15m",
+                "maxDuration": "1h",
+                "config": dyn({
+                  "clusterRole": "jita-cnpg-backup",
+                  "namespaceSelector": dyn({
+                    "matchExpressions": dyn([
+                      dyn({
+                        "key": "jita.axolotl.cloud/protected",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "jita.axolotl.cloud/sensitive",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "kubernetes.io/metadata.name",
+                        "operator": "NotIn",
+                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
+                      })
+                    ])
+                  })
+                })
+              }),
+              dyn({
+                "name": "devbox-migrate",
+                "provider": "kubernetes",
+                "target": "Required",
+                "defaultDuration": "15m",
+                "maxDuration": "1h",
+                "config": dyn({
+                  "clusterRole": "jita-devbox-migrate",
+                  "namespaceSelector": dyn({
+                    "matchExpressions": dyn([
+                      dyn({
+                        "key": "kubernetes.io/metadata.name",
+                        "operator": "In",
+                        "values": dyn(["devbox"])
+                      })
+                    ])
+                  })
+                })
+              }),
+              dyn({
+                "name": "namespace-admin",
+                "provider": "kubernetes",
+                "target": "Required",
+                "defaultDuration": "1h",
+                "maxDuration": "4h",
+                "config": dyn({
+                  "clusterRole": "admin",
+                  "namespaceSelector": dyn({
+                    "matchExpressions": dyn([
+                      dyn({
+                        "key": "jita.axolotl.cloud/protected",
+                        "operator": "DoesNotExist"
+                      }),
+                      dyn({
+                        "key": "kubernetes.io/metadata.name",
+                        "operator": "NotIn",
+                        "values": dyn(["kube-node-lease", "kube-public"])
+                      })
+                    ])
+                  })
+                })
+              }),
+              dyn({
+                "name": "node-maintainer",
+                "provider": "kubernetes",
+                "target": "None",
+                "defaultDuration": "30m",
+                "maxDuration": "2h",
+                "config": dyn({
+                  "clusterRole": "jita-node-maintainer"
+                })
+              }),
+              dyn({
+                "name": "cluster-admin",
+                "provider": "kubernetes",
+                "target": "None",
+                "defaultDuration": "15m",
+                "maxDuration": "1h",
+                "config": dyn({
+                  "clusterRole": "cluster-admin"
+                })
+              }),
+              dyn({
+                "name": "talos-cluster-reader",
+                "provider": "talos",
+                "target": "None",
+                "defaultDuration": "15m",
+                "maxDuration": "30m",
+                "config": dyn({
+                  "roles": dyn(["os:reader"]),
+                  "endpoints": dyn({
+                    "axolotl-0": "10.0.10.10:50000",
+                    "axolotl-1": "10.0.10.11:50000",
+                    "axolotl-2": "10.0.10.12:50000"
+                  })
+                })
+              }),
+              dyn({
+                "name": "talos-etcd-snapshot",
+                "provider": "talos",
+                "target": "Required",
+                "defaultDuration": "15m",
+                "maxDuration": "30m",
+                "config": dyn({
+                  "mode": "controller",
+                  "operation": "EtcdSnapshot",
+                  "endpoints": dyn({
+                    "axolotl-0": "10.0.10.10:50000",
+                    "axolotl-1": "10.0.10.11:50000",
+                    "axolotl-2": "10.0.10.12:50000"
+                  }),
+                  "maxSnapshotBytes": 2147483648
+                })
+              }),
+              dyn({
+                "name": "talos-reboot",
+                "provider": "talos",
+                "target": "Required",
+                "defaultDuration": "15m",
+                "maxDuration": "1h",
+                "config": dyn({
+                  "mode": "controller",
+                  "operation": "Reboot",
+                  "endpoints": dyn({
+                    "axolotl-0": "10.0.10.10:50000",
+                    "axolotl-1": "10.0.10.11:50000",
+                    "axolotl-2": "10.0.10.12:50000"
+                  }),
+                  "allowPowercycle": true
+                })
+              }),
+              dyn({
+                "name": "talos-upgrade-os",
+                "provider": "talos",
+                "target": "Required",
+                "defaultDuration": "30m",
+                "maxDuration": "2h",
+                "config": dyn({
+                  "mode": "controller",
+                  "operation": "UpgradeOS",
+                  "endpoints": dyn({
+                    "axolotl-0": "10.0.10.10:50000",
+                    "axolotl-1": "10.0.10.11:50000",
+                    "axolotl-2": "10.0.10.12:50000"
+                  }),
+                  "allowedImagePattern": "^factory\\.talos\\.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1\\.[0-9]+\\.[0-9]+$",
+                  "maxMinorStep": 1
+                })
+              }),
+              dyn({
+                "name": "talos-upgrade-k8s",
+                "provider": "talos",
+                "target": "Required",
+                "defaultDuration": "30m",
+                "maxDuration": "2h",
+                "config": dyn({
+                  "mode": "controller",
+                  "operation": "UpgradeK8s",
+                  "endpoints": dyn({
+                    "axolotl-0": "10.0.10.10:50000",
+                    "axolotl-1": "10.0.10.11:50000",
+                    "axolotl-2": "10.0.10.12:50000"
+                  }),
+                  "maxMinorStep": 1
+                })
+              }),
+              dyn({
+                "name": "talos-clear-fence",
+                "provider": "talos",
+                "target": "Required",
+                "defaultDuration": "15m",
+                "maxDuration": "30m",
+                "config": dyn({
+                  "mode": "controller",
+                  "operation": "ClearFence",
+                  "endpoints": dyn({
+                    "axolotl-0": "10.0.10.10:50000",
+                    "axolotl-1": "10.0.10.11:50000",
+                    "axolotl-2": "10.0.10.12:50000"
+                  })
+                })
+              })
+            ])
+          })
+        }
+      ])
