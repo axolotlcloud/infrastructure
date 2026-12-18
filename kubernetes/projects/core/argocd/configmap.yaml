@@ -178,6 +178,9 @@ metadata:
   name: argocd-cmd-params-cm
 data:
   server.insecure: "true"
+  # v3.0.12 skips the Redis TTL refresh when a cached value is unchanged, so
+  # app state keys expire after one hour; use the maximum allowed interval.
+  controller.app.state.cache.expiration: "10h"
 ---
 apiVersion: v1
 kind: ConfigMap

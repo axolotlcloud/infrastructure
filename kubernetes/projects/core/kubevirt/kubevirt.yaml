@@ -22,7 +22,15 @@ spec:
       allowPostCopy: false
       parallelMigrationsPerCluster: 2
       parallelOutboundMigrationsPerNode: 1
-  customizeComponents: {}
+  customizeComponents:
+    # KubeVirt 1.8 no longer mounts the legacy virt-handler client certificate
+    # and strips that volume name, but virt-handler still loads it; drop this after v1.10.
+    patches:
+    - resourceType: DaemonSet
+      resourceName: virt-handler
+      patch: >-
+        [{"op":"add","path":"/spec/template/spec/volumes/-","value":{"name":"kubevirt-virt-handler-certs-ext","secret":{"secretName":"kubevirt-virt-handler-certs"}}},{"op":"add","path":"/spec/template/spec/containers/0/volumeMounts/-","value":{"name":"kubevirt-virt-handler-certs-ext","mountPath":"/etc/virt-handler/clientcertificates","readOnly":true}}]
+      type: json
   imagePullPolicy: IfNotPresent
   monitorAccount: prometheus-k8s
   monitorNamespace: monitoring
