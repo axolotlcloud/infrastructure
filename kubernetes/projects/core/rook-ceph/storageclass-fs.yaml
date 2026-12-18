@@ -2,9 +2,6 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: rook-ceph-fs
-  annotations:
-    # reclaimPolicy is immutable; force-replace recreates the StorageClass without affecting existing PVs or PVCs.
-    argocd.argoproj.io/sync-options: Force=true,Replace=true
 provisioner: rook-ceph.cephfs.csi.ceph.com # csi-provisioner-name
 parameters:
   # clusterID is the namespace where the rook cluster is running

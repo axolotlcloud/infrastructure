@@ -2,9 +2,6 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: rook-ceph-bucket
-  annotations:
-    # reclaimPolicy is immutable; force-replace recreates the StorageClass without affecting existing buckets or OBCs.
-    argocd.argoproj.io/sync-options: Force=true,Replace=true
 provisioner: rook-ceph.ceph.rook.io/bucket # driver:namespace:cluster
 # Retain the bucket and its objects when an OBC is deleted.
 reclaimPolicy: Retain

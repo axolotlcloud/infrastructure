@@ -4,8 +4,6 @@ metadata:
   name: rook-ceph-block
   annotations:
     storageclass.kubernetes.io/is-default-class: "true"
-    # reclaimPolicy is immutable; force-replace recreates the StorageClass without affecting existing PVs or PVCs.
-    argocd.argoproj.io/sync-options: Force=true,Replace=true
 provisioner: rook-ceph.rbd.csi.ceph.com # csi-provisioner-name
 parameters:
   # clusterID is the namespace where the rook cluster is running
