@@ -81,20 +81,23 @@ patches:
 generatorOptions:
   disableNameSuffixHash: true
 
+# During the switch to per-zone Authenticated Origin Pulls, the gateway trusts
+# both Cloudflare's shared origin-pull CA and our own CA (origin-pull-ca.pem).
+# Drop cloudflare.pem once every zone presents our certificate.
 secretGenerator:
 - name: audreyasked-com-tls-cacert
   namespace: istio-ingress
   files:
-  - cacert=cloudflare.pem
+  - cacert=origin-pull-bundle.pem
 - name: axolotl-cloud-tls-cacert
   namespace: istio-ingress
   files:
-  - cacert=cloudflare.pem
+  - cacert=origin-pull-bundle.pem
 - name: dennispham-me-tls-cacert
   namespace: istio-ingress
   files:
-  - cacert=cloudflare.pem
+  - cacert=origin-pull-bundle.pem
 - name: yonder-sh-tls-cacert
   namespace: istio-ingress
   files:
-  - cacert=cloudflare.pem
+  - cacert=origin-pull-bundle.pem
