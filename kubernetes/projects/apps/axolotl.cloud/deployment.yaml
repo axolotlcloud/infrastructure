@@ -15,7 +15,8 @@ spec:
     spec:
       containers:
       - name: axolotl-cloud
-        image: nginx:latest
+        # Built 2026-08-19; no matching version tag.
+        image: nginx@sha256:0d4374c710a9649200e84f8ef8dbdd4fa76c0c107839cd50f1e42a63916b0f2e
         imagePullPolicy: IfNotPresent
         resources:
           requests:
