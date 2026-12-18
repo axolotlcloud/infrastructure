@@ -11,7 +11,6 @@ helmCharts:
   repo: https://charts.external-secrets.io
   version: 2.0.1
   includeCRDs: true
-  valuesFile: ./values.yaml
 
 patches:
 - target:
