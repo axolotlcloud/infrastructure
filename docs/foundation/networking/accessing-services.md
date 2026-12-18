@@ -35,7 +35,7 @@ Clients are sent to the right gateway with split-horizon DNS. Public DNS records
     </video>
 </figure>
 
-When a client on the internet looks up one of our hostnames, public DNS points it to Cloudflare, which proxies the request to our router. The router then forwards the request to the public ingress gateway, which enforces that the request originated from Cloudflare via mTLS[^1]. The gateway finally routes the request to the service with the traffic transparently encrypted with mTLS by our service mesh.
+When a client on the internet looks up one of our hostnames, public DNS points it to Cloudflare, which proxies the request to our router. The router then forwards the request to the public ingress gateway, which enforces that the request came through one of our Cloudflare zones via mTLS[^1]. The gateway finally routes the request to the service with the traffic transparently encrypted with mTLS by our service mesh.
 
 ## From Our Network
 

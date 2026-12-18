@@ -28,7 +28,7 @@ We use various services provided by Cloudflare, including 1.1.1.1, Access, Pages
 
 ### Access & Proxy w/ mTLS
 
-Cloudflare is set up to proxy traffic to our cluster's public ingress gateway with mTLS[^1]. This means that a client certificate will be presented by Cloudflare on every request, which we can verify to ensure that we only accept traffic from Cloudflare. This is extremely important for Cloudflare Access so that an actor is not able to bypass the Cloudflare network and send requests directly to our router.
+Cloudflare is set up to proxy traffic to our cluster's public ingress gateway with mTLS[^1]. Each of our zones uses per-zone Authenticated Origin Pulls, so Cloudflare presents a client certificate issued by our own CA on every request. The gateway trusts only that CA, so it accepts traffic from our Cloudflare zones and not from other Cloudflare accounts. This is extremely important for Cloudflare Access so that an actor is not able to bypass the Cloudflare network and send requests directly to our router.
 
 ### Tunnel & VPN
 
