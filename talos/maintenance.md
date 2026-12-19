@@ -159,7 +159,7 @@ for pod in $(kubectl -n istio-system get pods -l app=ztunnel -o jsonpath='{.item
 done
 ```
 
-Any pod logged with `does not appear to have any assigned IPs` and no subsequent `name=<pod>` line (`adding pod to the mesh` or `as part of snapshot`), or any live pod IP receiving `:15008` `Connection refused` in `ztunnel`, is black-holed and must be resolved before starting maintenance. (Ignore `hostNetwork: true` DaemonSets such as `node-exporter`, `csi-cephfsplugin`, and `csi-rbdplugin`, which log `can't find netns` and are not meshed, and ignore stale IPs that no longer belong to a live pod.)
+Any pod logged with `does not appear to have any assigned IPs` and no subsequent `name=<pod>` line (`adding pod to the mesh` or `as part of snapshot`), or any live pod IP receiving `:15008` `Connection refused` in `ztunnel`, is black-holed and must be resolved before starting maintenance. (Ignore `hostNetwork: true` DaemonSets such as `node-exporter`, `rook-ceph.cephfs.csi.ceph.com-nodeplugin`, and `rook-ceph.rbd.csi.ceph.com-nodeplugin`, which log `can't find netns` and are not meshed, and ignore stale IPs that no longer belong to a live pod.)
 
 ### 1.7 Drain readiness
 
@@ -670,7 +670,7 @@ Every gate below must pass after uncordoning a node before starting the next nod
    - `kubectl -n istio-system logs <ztunnel> --since=3m` across all three nodes has zero `:15008` `Connection refused` errors to live pod IPs.
    - If any pods are black-holed, delete them in this order (never remove any namespace from the ambient mesh): OSDs (wait for `9` up) -> active `rook-ceph-mgr` -> `rook-ceph-mon` pods one at a time (wait for quorum `a,b,c` between each) -> RGWs -> remaining pods -> `ceph mgr fail`. Use `pod-operator` for everyday namespaces (`rook-ceph`, `loki`, apps) and `namespace-admin` for `sensitive` namespaces (e.g., `argocd` for `argocd-redis-ha-server-*`).
 4. **CSI and Loki knock-on checks:**
-   - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `csi-cephfsplugin` pod with `pod-operator` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
+   - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `rook-ceph.cephfs.csi.ceph.com-nodeplugin` pod with `pod-operator` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
    - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `pod-operator` in `loki`.)
 5. **Cilium BGP:** `kubectl get ciliumbgpnodeconfigs` shows `peeringState: established` and `5` advertised routes on all three nodes; Prometheus `cilium_bgp_control_plane_session_state == 1` across three series.
 6. **Workloads and hard anti-affinity convergence:** Zero `Pending` pods cluster-wide. All three-replica hard anti-affinity workloads (`argocd-redis-ha-server`, `argocd-redis-ha-haproxy`, `loki-backend`, `loki-write`, `loki-read`, `rook-ceph-rgw-axolotl-object-store-a`, `rook-ceph-rgw-axolotl-private-object-store-a`, and `coredns-internal`) are back to `3/3` `Ready`. Core control planes (`istiod`, `axolotl`, `axolotl-internal`, `kyverno-admission-controller`, `jita-controller`, `jita-web`) and single-replica `jita-talos-provider` are all `Ready`.
