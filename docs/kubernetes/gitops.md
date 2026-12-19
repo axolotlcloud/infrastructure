@@ -8,7 +8,15 @@ GitOps is the practice of using Git as the single source of truth for declarativ
 
 ## Argo CD
 
-We run the high availability install of Argo CD and bootstrap it with a single [`ApplicationSet`](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/). It scans the project directories in our repository and creates an Argo CD application for each directory it finds, with automatic synchronization enabled. To deploy something new to the cluster, we simply commit a new directory.
+We run the high availability install of Argo CD and bootstrap it with a single [`ApplicationSet`](https://argo-cd.readthedocs.io/en/stable/operator-manual/applicationset/). Applications live in `kubernetes/projects/{core,apps}/<app>`. The `ApplicationSet` at `kubernetes/projects/root/bootstrap/applicationset.yaml` scans the project directories in our repository and creates an Argo CD application for each directory it finds, with automatic synchronization enabled. To deploy something new to the cluster, we commit a new directory.
+
+To render an app locally, run:
+
+```sh
+kustomize build --enable-helm --load-restrictor LoadRestrictionsNone kubernetes/projects/<project>/<app>
+```
+
+The repository checks are defined in `prek.toml`. Run `prek install` once per clone to run them on staged files at commit time, or `prek run --all-files` to check everything.
 
 Here is an example of a simple application deployed with Argo CD:
 
@@ -16,7 +24,7 @@ Here is an example of a simple application deployed with Argo CD:
 
 ## Manifests
 
-All of our manifests are composed with [Kustomize](https://kustomize.io/). Any upstream Helm charts are rendered inline with Kustomize, so chart versions and values are stored in Git along with the rest of our resources. We also built a custom Kustomize generator that is a containerized [KRM function](https://kubectl.docs.kubernetes.io/guides/extending_kustomize/containerized_krm_functions/) which renders [Jsonnet](https://jsonnet.org/) configuration. We use it with [kube-prometheus](https://github.com/prometheus-operator/kube-prometheus) to generate our monitoring stack[^1].
+All of our manifests are composed with [Kustomize](https://kustomize.io/). Any upstream Helm charts are rendered inline with Kustomize, so chart versions and values are stored in Git along with the rest of our resources. We also built a custom Kustomize generator that is a containerized [KRM function](https://kubectl.docs.kubernetes.io/guides/extending_kustomize/containerized_krm_functions/) which renders [Jsonnet](https://jsonnet.org/) configuration. Our monitoring app consumes the committed `kubernetes/projects/core/monitoring/kube-prometheus/build.yaml`; the generator runs out of band to rebuild it from the Jsonnet in that directory[^1].
 
 ## Secrets
 
@@ -24,6 +32,6 @@ We encrypt secrets with [Sealed Secrets](https://github.com/bitnami-labs/sealed-
 
 ## Automated Image Updates
 
-[Argo CD Image Updater](https://argocd-image-updater.readthedocs.io/) watches our container registries for new container images and commits tag/digest updates back to the repository. This way, the repository remains the source of truth even for automated changes.
+[Argo CD Image Updater](https://argocd-image-updater.readthedocs.io/) is configured for Yonder: it watches the Yonder images in the container registry for new digests and commits updates back to the repository. All other images are pinned by hand.
 
 [^1]: Learn more about our monitoring setup on the [observability page](./observability.md).
