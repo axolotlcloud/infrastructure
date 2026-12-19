@@ -3,8 +3,11 @@ kind: Kustomization
 
 resources:
 - ./kube-prometheus/build.yaml
+- ./argocd-metrics.servicemonitor.yaml
 - ./ciliumnetworkpolicy.yaml
+- ./etcd.yaml
 - ./grafanadatasource.yaml
+- ./prometheusrule.yaml
 
 patches:
 - target:
