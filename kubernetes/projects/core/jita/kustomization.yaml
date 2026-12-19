@@ -79,7 +79,8 @@ patches:
         istio.io/dataplane-mode: ambient
 # jita-talos-manifest-sync may only hold its RBAC while the admission policy
 # that bounds it is enforcing: the policy syncs first, the bindings that grant
-# the RBAC sync last, and pruning removes them in the reverse order.
+# the RBAC sync last, and pruning removes them in the reverse order. Add or
+# remove these four objects together, never with a selective sync.
 - target:
     kind: ValidatingAdmissionPolicy|ValidatingAdmissionPolicyBinding
     name: jita-talos-provider-manifest-sync

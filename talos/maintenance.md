@@ -1,6 +1,6 @@
 # Talos maintenance runbook (devbox agents)
 
-This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.3.1`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
+This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.4.1`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
 
 `kubectl` on `devbox` is read-only. Every mutating Kubernetes or Talos action requires a time-limited `jita` grant approved by the user.
 
@@ -17,9 +17,9 @@ Axolotl Cloud runs three hyperconverged bare-metal control-plane nodes (`allowSc
 - **Current baseline:** Talos `v1.10.9`, Kubernetes `v1.33.2`, Secure Boot (`systemd-boot` UKIs), TPM2-bound LUKS2 encryption on `STATE` and `EPHEMERAL`, CNI `none` (Cilium), and `kube-proxy` disabled.
 - **Pinned Image Factory schematic:** `factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:<tag>`.
 - **Talos provider two-tier boundary:**
-  - **Tier 1 (`mode: cert`):** Mints short-lived Ed25519 client certificates signed by `jita-system/jita-talos-ca` for `os:reader` only, delivered via `Secret` into namespace `devbox` (`--talos-credential-namespaces=devbox`). `os:admin`, `os:impersonator`, `os:etcd:backup`, and `os:operator` are rejected by the provider. `target: Required` only sets client defaults (`Default node (cluster-wide)`), not a single-node security boundary, because Talos `apid` forwards RPCs across nodes.
+  - **Tier 1 (`mode: cert`):** Mints short-lived Ed25519 client certificates signed by `jita-system/jita-talos-ca` for `os:reader`, delivered via `Secret` into namespace `devbox` (`--talos-credential-namespaces=devbox`). The provider rejects `os:impersonator`, `os:etcd:backup`, and `os:operator` on every grant, and `os:admin` on every grant except `talos-break-glass` (section 2.9). `target: Required` only sets client defaults (`Default node (cluster-wide)`), not a single-node security boundary, because Talos `apid` forwards RPCs across nodes.
   - **Tier 2 (`mode: controller`):** Runs privileged operations (`EtcdSnapshot`, `Reboot`, `UpgradeOS`, `Rollback`, `UpgradeK8s`, and `ClearFence`) inside `jita-talos-provider` in `jita-system` from immutable `TalosUpgrade` objects (`jita.axolotl.cloud/v1alpha1`, short name `tu`) in namespace `jita`. Etcd snapshots are written atomically with mode `0600` to `/var/lib/jita-talos-provider/etcd-snapshots` (backed by the `jita-talos-etcd-snapshots` PVC on `rook-ceph-block`). No `os:admin`, `os:operator`, or `os:etcd:backup` certificate or raw etcd snapshot is ever delivered to `devbox`.
-- **Break-glass access:** The `talos-break-glass` grant delivers an `os:admin` certificate for at most 15 minutes, for incidents the Tier 2 operations can't handle (see section 2.8). NanoKVM out-of-band console access (VLAN 199) stays on a maintainer's workstation, unreachable from `devbox`.
+- **Break-glass access:** The `talos-break-glass` grant delivers an `os:admin` certificate for at most 15 minutes, for incidents the Tier 2 operations can't handle (see section 2.9). NanoKVM out-of-band console access (VLAN 199) stays on a maintainer's workstation, unreachable from `devbox`.
 - **Checkpointing:** Store maintenance state or logs under `/home`, never `/tmp`. `/tmp` is an ephemeral `emptyDisk` that is wiped if `devbox` restarts.
 
 ### Operational prerequisites and current limits
@@ -202,7 +202,7 @@ Check `jita grants` before starting to confirm catalog availability. All grants 
 | `talos-upgrade-k8s`    | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed `UpgradeK8s`: control plane, kubelets, then bootstrap manifests (CoreDNS)  |
 | `talos-rollback`       | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `1h`  | `admin-approvers` | Controller-managed single-node `Rollback` to the Talos version before an `UpgradeOS`          |
 | `talos-clear-fence`    | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Human-approved `ClearFence` to release a held dispatch fence                                  |
-| `talos-break-glass`    | `talos` (`cert`)       | None                             | `10m` / `15m` | `admin-approvers` | Incident-only `os:admin` certificate (section 2.8)                                            |
+| `talos-break-glass`    | `talos` (`cert`)       | None                             | `10m` / `15m` | `admin-approvers` | Incident-only `os:admin` certificate (section 2.9)                                            |
 
 `admin-approvers` requires a fresh Entra ID sign-in (`auth_time` within 5 minutes).
 
@@ -550,7 +550,7 @@ jita request talos-upgrade-k8s "${TU_NAME}@${TU_UID}" 15m \
   "Dry-run Kubernetes upgrade to ${TARGET_K8S_VERSION}"
 ```
 
-Wait for `status.phase == Succeeded`, inspect `status.message` to confirm the planned component versions keep `kube-proxy` disabled and CNI `none`, and run `jita release <request-name>`. If the dry-run reports unexpected changes or errors, stop and ask the user.
+Wait for `status.phase == Succeeded`, check that `status.message` plans the expected component and kubelet versions on all three nodes, and run `jita release <request-name>`. The dry run doesn't check the bootstrap manifests or report the CNI or `kube-proxy` settings, so also confirm that `kubectl -n kube-system get ds kube-proxy` returns `NotFound`. If the dry-run reports unexpected changes or errors, stop and ask the user.
 
 #### Step 2: Live run (`dryRun: false`)
 
@@ -586,7 +586,12 @@ jita request talos-upgrade-k8s "${TU_NAME}@${TU_UID}" 1h \
 
 Wait until `status.phase == Succeeded` (the controller polls convergence across every kubelet, control-plane static pod, and CoreDNS before marking `Succeeded` and releasing the fence), then run `jita release <request-name>`.
 
-If the run ends `Failed` or `Cancelled` after the manifest sync started, `status.message` lists the objects it changed and the ones whose outcome is unknown, and the fence stays held. Check DNS first (`kubectl -n kube-system get deploy coredns`, and a lookup from a pod), report to the user, and fix the cause; then clear the fence (section 2.7) and rerun a same-version live `UpgradeK8s` to finish.
+If the run ends `Failed` or `Cancelled` after the manifest sync started, `status.message` usually lists the objects it changed and the ones whose outcome is unknown. A failure in the final convergence wait may not list them. Then:
+
+1. Check DNS (`kubectl -n kube-system get deploy coredns`, and a lookup from a pod), then read each listed object (the CoreDNS ConfigMap, Deployment, Service, and ServiceAccount, and the bootstrap ClusterRoles and ClusterRoleBindings) and compare it with what the run intended.
+2. Check whether the fence is actually held (`kubectl -n jita get talosupgrade "$TU_NAME" -o jsonpath='{.metadata.finalizers}'`). A run whose first write was rejected outright can release its own fence.
+3. Report to the user. If DNS is degraded and rerunning isn't clearly safe, stop: a maintainer restores the previous manifests.
+4. Otherwise clear the fence if it's held (section 2.7), confirm the control plane and kubelets already run the target version, and rerun a live `UpgradeK8s` with that version to finish the manifest sync.
 
 Run post-upgrade checks:
 
@@ -598,7 +603,15 @@ ______________________________________________________________________
 
 ### 2.6 Rollback (`Rollback`)
 
-`Rollback` returns one node to the Talos version it ran before a `Succeeded` or `Failed` `UpgradeOS`. It reboots the node without cordoning or draining, so do Steps 1 to 3 of section 2.3 first. If the `UpgradeOS` still holds a fence, clear it (section 2.7) first. Kubernetes upgrades can't be rolled back.
+`Rollback` returns one node to the Talos version it ran before a `Succeeded` or `Failed` `UpgradeOS`. Kubernetes upgrades can't be rolled back.
+
+Check eligibility before touching the node; jita refuses the rollback otherwise:
+
+- The `UpgradeOS` was run by jita `v0.4.0` or later (older runs recorded no boot lineage), and it's the most recent `UpgradeOS` or `Rollback` dispatched to that node.
+- The node is running that upgrade's target version (an upgrade that failed before booting the new version can't be rolled back).
+- If the `UpgradeOS` still holds a fence, clear it first (section 2.7).
+
+Then create the `TalosUpgrade` and request the grant below. The controller gathers read-only evidence (node identity, current version, peer health, and etcd quorum) while the request is pending; if `status.rollback` stays empty or the request is denied, stop and report to the user before draining anything. The rollback reboots the node without cordoning or draining, so do Steps 1 to 3 of section 2.3 after the evidence appears and before approval. If no rollback is dispatched, undo them with Step 5 of section 2.3.
 
 - **Grant:** `talos-rollback`
 - **Target:** `"${TU_NAME}@${TU_UID}"`
@@ -632,7 +645,7 @@ jita request talos-rollback "${TU_NAME}@${TU_UID}" 30m \
   "Roll back ${NODE} to ${FROM_VERSION} after ${UPGRADE_NAME}: <what went wrong>"
 ```
 
-`FROM_VERSION` is the node's `fromVersion` in the `UpgradeOS` object's status. The controller gathers read-only evidence (node identity, current version, peer health, and etcd quorum) before the approval page shows it. Wait for `status.phase == Succeeded`, release the request, then finish with Step 5 of section 2.3.
+`FROM_VERSION` is the node's `fromVersion` in the `UpgradeOS` object's status. Wait for `status.phase == Succeeded`, release the request, then finish with Step 5 of section 2.3.
 
 ______________________________________________________________________
 
@@ -693,6 +706,23 @@ KubeVirt and CDI are declared in `kubernetes/projects/core/kubevirt/kustomizatio
 
 ______________________________________________________________________
 
+### 2.9 Break-glass (`talos-break-glass`)
+
+Use break-glass only for an incident that the Tier 2 operations, `talos-cluster-reader`, and `node-maintainer` can't handle, such as a node that won't rejoin etcd. Never use it for routine work or to skip a step in this runbook.
+
+- **Grant:** `talos-break-glass`, no target, at most `15m`. Ask for the shortest time that fits.
+- **Reason:** the incident, the node, and the exact `talosctl` commands you plan to run.
+- **Approval:** fresh Entra ID sign-in in jita-web only. Discord notifications, sent on a best-effort basis, mark every step with `BREAK-GLASS`.
+
+```sh
+jita run talos-break-glass 10m "<incident, node, and planned commands>" -- \
+  sh -c 'talosctl --talosconfig "$JITA_CREDENTIAL_FILE" -n <NODE_IP> <command>'
+```
+
+The certificate carries `os:admin` and works on every node, whatever endpoint you pass, because `apid` forwards requests. Releasing the request deletes the delivered copy but doesn't revoke the certificate: it stays valid until the request's deadline, and open sessions keep working past it. Don't copy it, and don't read machine secrets or keys with it. Afterward, tell the user exactly what you ran and what changed.
+
+______________________________________________________________________
+
 ## 3. Between-node checks and stop conditions
 
 ### Between-node verification gates
@@ -730,7 +760,7 @@ Halt immediately, release any unnecessary grants (never releasing a `Running` Ti
 07. **Mesh black-hole on approval path or repeated core black-holes:** `jita-web` or `axolotl-internal` is black-holed, `jita.axolotl.cloud` is unreachable, or two consecutive core daemons are black-holed after reboot.
 08. **Kubelet serving certificate failure:** `Pending` CSRs accumulate or `kubectl logs`/`exec` fails with TLS errors on the rebooted node.
 09. **Unexpected OOM kills, core crashloops, or stuck `Pending` pods:** Any unexpected node OOM kill, core daemon in `CrashLoopBackOff`, or `Pending` pod remaining more than 5 minutes after uncordon.
-10. **Unexpected `UpgradeK8s` dry-run plan or RBAC preflight failure:** Dry-run proposes enabling `kube-proxy`, altering CNI `none`, removing components unexpectedly, or failing `SelfSubjectAccessReview` checks.
+10. **Unexpected `UpgradeK8s` dry-run plan or preflight failure:** The dry run plans versions other than the target, misses a node, or fails a `SelfSubjectAccessReview` check, or a `kube-proxy` DaemonSet exists.
 
 ______________________________________________________________________
 
@@ -784,23 +814,11 @@ For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `k
   - The node unlocked its TPM2-encrypted disks and booted cleanly without console intervention.
   - All Section 3 between-node gates pass (including Ceph `HEALTH_OK`, 100% PGs `active+clean`, 0 `rook-ceph-osd-host-*` PDBs, `noout` unset, and `balancer on`).
 
-### Stage 5: Rollback (`Rollback`) — unavailable until jita's next release
+### Stage 5: Rollback (`Rollback`)
 
-Skipped until `jita`'s next release adds `Rollback` (unreleased PR #22) and the `talos-rollback` grant is deployed.
-
-______________________________________________________________________
-
-### 2.8 Break-glass (`talos-break-glass`)
-
-Use break-glass only for an incident that the Tier 2 operations, `talos-cluster-reader`, and `node-maintainer` can't handle, such as a node that won't rejoin etcd. Never use it for routine work or to skip a step in this runbook.
-
-- **Grant:** `talos-break-glass`, no target, at most `15m`. Ask for the shortest time that fits.
-- **Reason:** the incident, the node, and the exact `talosctl` commands you plan to run.
-- **Approval:** fresh Entra ID sign-in in jita-web only. Discord marks every step with `BREAK-GLASS`.
-
-```sh
-jita run talos-break-glass 10m "<incident, node, and planned commands>" -- \
-  sh -c 'talosctl --talosconfig "$JITA_CREDENTIAL_FILE" -n <NODE_IP> <command>'
-```
-
-The certificate carries `os:admin` and works on every node, whatever endpoint you pass, because `apid` forwards requests. Releasing the request deletes the delivered copy but doesn't revoke the certificate: it stays valid until the request's deadline, and open sessions keep working past it. Don't copy it, and don't read machine secrets or keys with it. Afterward, tell the user exactly what you ran and what changed.
+- **Objective:** Verify boot lineage, pre-approval evidence, the Secure Boot rollback to the previous UKI, unattended TPM2 unlock on the previous version, and recovery.
+- **Procedure:** Follow section 2.6 on the Stage 4 node, targeting `${STAGE4_UPGRADE}`. Stage 4 must have run on jita `v0.4.0` or later.
+- **Success criteria:**
+  - `status.rollback` shows the node's identity, `<TARGET_TAG> -> v1.10.9`, healthy peers, and etcd quorum before approval.
+  - The `TalosUpgrade` reaches `Succeeded` with a new boot ID on the same `nodeIdentity`, the node runs `v1.10.9`, and the fence finalizer is removed.
+  - The node unlocked its disks without console intervention, and all section 3 gates pass.
