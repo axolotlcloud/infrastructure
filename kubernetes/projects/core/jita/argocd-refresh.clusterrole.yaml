@@ -1,0 +1,18 @@
+# Namespaced grant role for asking Argo CD to refresh an Application, so an
+# agent can check a sync without waiting for the next poll. Bound only in the
+# argocd namespace by the argocd-refresh grant, and paired with the
+# jita-argocd-refresh ValidatingAdmissionPolicy, which allows a patch to change
+# only the argocd.argoproj.io/refresh annotation.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: jita-argocd-refresh
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+- apiGroups:
+  - argoproj.io
+  resources:
+  - applications
+  verbs:
+  - patch

@@ -1,0 +1,61 @@
+# Restricts the devbox ServiceAccount's Application updates in argocd to
+# setting the argocd.argoproj.io/refresh annotation. Spec, operation, status,
+# labels, finalizers, owner references, and every other annotation must stay
+# the same.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-argocd-refresh
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - argoproj.io
+      apiVersions:
+      - "*"
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - applications
+  matchConditions:
+  - name: is-devbox
+    expression: request.userInfo.username == 'system:serviceaccount:devbox:devbox'
+  variables:
+  - name: refreshKey
+    expression: "'argocd.argoproj.io/refresh'"
+  - name: oldAnnotations
+    expression: "request.operation == 'UPDATE' ? oldObject.metadata.?annotations.orValue({}) : {}"
+  - name: newAnnotations
+    expression: "request.operation == 'UPDATE' ? object.metadata.?annotations.orValue({}) : {}"
+  validations:
+  - expression: request.operation == 'UPDATE'
+    message: devbox may only update existing Argo CD Applications
+  - expression: |-
+      request.operation != 'UPDATE' ||
+      object.?spec == oldObject.?spec &&
+      object.?operation == oldObject.?operation &&
+      object.?status == oldObject.?status &&
+      object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({}) &&
+      object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) &&
+      object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([]) &&
+      variables.oldAnnotations.all(k, k == variables.refreshKey ||
+        (k in variables.newAnnotations && variables.newAnnotations[k] == variables.oldAnnotations[k])) &&
+      variables.newAnnotations.all(k, k == variables.refreshKey || k in variables.oldAnnotations)
+    message: devbox may only set the argocd.argoproj.io/refresh annotation on an Application
+  - expression: |-
+      request.operation != 'UPDATE' ||
+      !(variables.refreshKey in variables.newAnnotations) ||
+      variables.newAnnotations[variables.refreshKey] in ['normal', 'hard']
+    message: argocd.argoproj.io/refresh must be normal or hard
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-argocd-refresh
+spec:
+  policyName: jita-argocd-refresh
+  validationActions:
+  - Deny
