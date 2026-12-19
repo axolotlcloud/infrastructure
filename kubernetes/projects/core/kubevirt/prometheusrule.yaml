@@ -1,0 +1,25 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kubevirt-upgrade-alerts
+  namespace: kubevirt
+spec:
+  groups:
+  - name: kubevirt-upgrade
+    rules:
+    - alert: KubeVirtVMINotRunning
+      annotations:
+        description: 'VirtualMachineInstance {{ $labels.namespace }}/{{ $labels.name }} has been in phase {{ $labels.phase }} for more than 5 minutes.'
+        summary: A KubeVirt VirtualMachineInstance is not running.
+      expr: kubevirt_vmi_info{phase!="running"} == 1
+      for: 5m
+      labels:
+        severity: critical
+    - alert: KubeVirtMigrationFailed
+      annotations:
+        description: 'Migration {{ $labels.vmim }} of VirtualMachineInstance {{ $labels.namespace }}/{{ $labels.vmi }} failed.'
+        summary: A KubeVirt live migration failed.
+      expr: kubevirt_vmi_migration_failed == 1
+      for: 1m
+      labels:
+        severity: critical
