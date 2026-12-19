@@ -1,6 +1,6 @@
 # Talos maintenance runbook (devbox agents)
 
-This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.3.0`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
+This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.3.1`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
 
 `kubectl` on `devbox` is read-only. Every mutating Kubernetes or Talos action requires a time-limited `jita` grant approved by the user.
 
@@ -26,7 +26,7 @@ Axolotl Cloud runs three hyperconverged bare-metal control-plane nodes (`allowSc
 
 - **Talos OS server CA (`ca.crt`):** `kubernetes/projects/core/jita/talos-ca.sealedsecret.yaml` currently seals only `tls.crt` and `tls.key` (the dedicated jita client signing CA). Before running Stage 1 or any Talos operation, a maintainer must merge the public Talos OS root CA (`ca.crt`, which signs `apid`'s server certificates) into `jita-system/jita-talos-ca` (or configure `config.serverCA` on the Talos grants) so `talosctl` and `jita-talos-provider` can verify `apid`'s TLS chain.
 - **Live `UpgradeK8s` (`dryRun: false`):** `jita-talos-provider` currently has only the read-only `kube-system` inspection RBAC (`jita-talos-provider-k8s-inspect`) shipped by jita. `UpgradeK8s` dry runs (`dryRun: true`) work as deployed; live `UpgradeK8s` (`dryRun: false`) fails closed at `SelfSubjectAccessReview` preflight until least-privilege manifest-sync RBAC is added.
-- **`Rollback` unavailable in `v0.3.0`:** Controller-managed `Rollback` is not part of `jita v0.3.0` (unreleased PR #22). Do not create `Rollback` `TalosUpgrade` objects until jita's next release is deployed and a `talos-rollback` grant is added to the catalog.
+- **`Rollback` unavailable in `v0.3.1`:** Controller-managed `Rollback` is not part of `jita v0.3.1` (unreleased PR #22). Do not create `Rollback` `TalosUpgrade` objects until jita's next release is deployed and a `talos-rollback` grant is added to the catalog.
 
 ______________________________________________________________________
 
@@ -133,7 +133,7 @@ kubectl -n argocd get applications.argoproj.io
 
 Always use the full resource name `applications.argoproj.io`; bare `applications` resolves to Crossplane's Entra ID CRD. Verify every application is `Synced` and `Healthy`.
 
-### 1.6 Ambient mesh enrollment and HA control-plane checks
+### 1.6 Ambient mesh enrollment and control-plane checks
 
 ```sh
 kubectl -n istio-system get deploy,ds
@@ -144,7 +144,7 @@ kubectl -n jita-system get deploy
 
 Verify:
 
-- `istiod-1-29-2` (`2/2`), `istio-cni-node` (`3/3`), `ztunnel` (`3/3`), `axolotl-istio` (`2/2`), `axolotl-internal-istio-internal` (`2/2`), `kyverno-admission-controller` (`3/3`), `jita-controller` (`3/3`), `jita-web` (`3/3`), and `jita-talos-provider` (`1/1`) are all healthy.
+- `istiod-1-29-2` (`2/2`), `istio-cni-node` (`3/3`), `ztunnel` (`3/3`), `axolotl-istio` (`2/2`), `axolotl-internal-istio-internal` (`2/2`), `kyverno-admission-controller` (`3/3`), `jita-controller` (`3/3`), `jita-web` (`3/3`), and `jita-talos-provider` (`1/1`, single replica, not HA) are all healthy.
 - Run the ambient mesh enrollment check on all three nodes:
 
 ```sh
@@ -160,6 +160,25 @@ done
 ```
 
 Any pod logged with `does not appear to have any assigned IPs` and no subsequent `name=<pod>` line (`adding pod to the mesh` or `as part of snapshot`), or any live pod IP receiving `:15008` `Connection refused` in `ztunnel`, is black-holed and must be resolved before starting maintenance. (Ignore `hostNetwork: true` DaemonSets such as `node-exporter`, `csi-cephfsplugin`, and `csi-rbdplugin`, which log `can't find netns` and are not meshed, and ignore stale IPs that no longer belong to a live pod.)
+
+### 1.7 Drain readiness
+
+Run the PDB check before each node's cordon and drain, and re-check the other items if VMs or pods changed:
+
+```sh
+kubectl get pdb -A
+kubectl get vm,vmi -A -o custom-columns='KIND:.kind,NS:.metadata.namespace,NAME:.metadata.name,NODE:.status.nodeName,EVICT:.spec.evictionStrategy,VM-EVICT:.spec.template.spec.evictionStrategy,LIVE-MIGRATABLE:.status.conditions[?(@.type=="LiveMigratable")].status'
+kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.ownerReferences == null) | [.metadata.namespace,.metadata.name,.spec.nodeName] | @tsv'
+kubectl get pods -A -o json | jq -r '.items[] | select(any(.spec.volumes[]?; (.emptyDir != null) or (.local != null) or (.hostPath != null))) | [.metadata.namespace,.metadata.name,(.metadata.ownerReferences[0].kind // "none"),([.spec.volumes[] | select(.emptyDir != null or .local != null or .hostPath != null) | .name] | join(","))] | @tsv'
+```
+
+Verify:
+
+- Every PDB that covers pods on `NODE` has `ALLOWED DISRUPTIONS` (`disruptionsAllowed`) at least `1`. Check all namespaces, not only `rook-ceph`. A single unready RGW pod (`minAvailable: 2`), MDS (`minAvailable: 1`), or mgr (`maxUnavailable: 1`) drops its PDB to `0` and stalls a drain.
+- Every VM and VMI in the cluster, not only `devbox`, has `evictionStrategy: LiveMigrate` and `LiveMigratable=True`. Record each VMI's node so nodes hosting VMs are handled deliberately. A stale `Completed` virt-launcher pod can inflate node request sums; ignore it when checking capacity.
+- No bare pods (pods without a controller) remain. Pods with `emptyDir` or local volumes lose that data on drain (`--delete-emptydir-data` is already used); confirm none holds data that must survive.
+- Single-replica fail-closed admission webhooks are evicted together when a node drains: `cert-manager-webhook`, `cnpg-controller-manager`, `external-secrets-webhook`, `kyverno-cleanup-controller`, and the single-replica `cdi-apiserver` and `crossplane`. `jita-talos-provider` is also single-replica (not a webhook, with a ReadWriteOnce snapshot PVC and no PDB). This is a short admission gap while the replacement pods start on another node, not a drain block.
+- Rook mon, OSD, crashcollector, and exporter pods use a `kubernetes.io/hostname` nodeSelector, so they stay `Pending` until the node is uncordoned. This is expected.
 
 ______________________________________________________________________
 
@@ -184,7 +203,7 @@ Check `jita grants` before starting to confirm catalog availability. All grants 
 | `talos-upgrade-k8s`    | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed `UpgradeK8s` (`dryRun: true` only until manifest-sync RBAC is added)       |
 | `talos-clear-fence`    | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Human-approved `ClearFence` to release a held dispatch fence                                  |
 
-`admin-approvers` requires a fresh Entra ID sign-in (`auth_time` within 5 minutes). `talos-rollback` is not deployed yet (`Rollback` is unavailable in `jita v0.3.0`).
+`admin-approvers` requires a fresh Entra ID sign-in (`auth_time` within 5 minutes). `talos-rollback` is not deployed yet (`Rollback` is unavailable in `jita v0.3.1`).
 
 ### Tier 2 `TalosUpgrade` request pattern
 
@@ -351,11 +370,11 @@ All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`,
      "Delete single-instance CNPG primary on ${NODE} before drain" -- \
      kubectl -n <cnpg-namespace> delete pod postgres-1
    ```
-3. Run a normal drain using the active `node-maintainer` grant. Never pass `--disable-eviction`, because that bypasses Rook's OSD PDBs:
+3. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Then run a normal drain using the active `node-maintainer` grant. Never pass `--disable-eviction`, because that bypasses Rook's OSD PDBs:
    ```sh
    kubectl drain "${NODE}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
    ```
-   Verify all non-DaemonSet pods have left `NODE` (three-replica hard anti-affinity pods may sit `Pending` until uncordon). Release `node-maintainer` with `jita release <request-name>`.
+   Verify all non-DaemonSet pods have left `NODE`. Rook mon, OSD, crashcollector, and exporter pods use a hostname nodeSelector and stay `Pending` until uncordon, as may three-replica hard anti-affinity pods. Release `node-maintainer` with `jita release <request-name>`.
 
 #### Step 4: Reboot `NODE` via `TalosUpgrade`
 
@@ -436,7 +455,7 @@ Rules for rolling Talos OS upgrades:
 #### Repeat for each node `NODE`
 
 1. If `vmi/devbox` is on `NODE`, live-migrate it off `NODE` first using `devbox-migrate` (Section 2.3, Step 1).
-2. Cordon `NODE` with `node-maintainer` (`30m`, `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`), delete any CNPG `postgres-1` pods on `NODE` with `pod-operator` (`15m` per affected namespace), drain `NODE` without `--disable-eviction`, and release `node-maintainer`.
+2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` with `node-maintainer` (`30m`, `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`), delete any CNPG `postgres-1` pods on `NODE` with `pod-operator` (`15m` per affected namespace), drain `NODE` without `--disable-eviction`, and release `node-maintainer`.
    - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining avoids hanging on single-instance CNPG PDBs.
 3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, and etcd quorum):
    - **Grant:** `talos-upgrade-os`
@@ -577,7 +596,7 @@ ______________________________________________________________________
 
 ### 2.6 Rollback (`Rollback`) — unavailable until jita's next release
 
-`Rollback` is not included in `jita v0.3.0` (unreleased PR #22), and no `talos-rollback` grant is deployed in the catalog. Until jita's next release is deployed and `talos-rollback` is added, any Talos OS rollback must be performed by a maintainer from a workstation with `os:admin` access (or via NanoKVM).
+`Rollback` is not included in `jita v0.3.1` (unreleased PR #22), and no `talos-rollback` grant is deployed in the catalog. Until jita's next release is deployed and `talos-rollback` is added, any Talos OS rollback must be performed by a maintainer from a workstation with `os:admin` access (or via NanoKVM).
 
 ______________________________________________________________________
 
@@ -624,6 +643,20 @@ Once approved and `TalosUpgrade.status.phase == Succeeded`, run `jita release <r
 
 ______________________________________________________________________
 
+### 2.8 KubeVirt and CDI upgrades
+
+KubeVirt and CDI are declared in `kubernetes/projects/core/kubevirt/kustomization.yaml` (currently KubeVirt `v1.8.4`) and `kubernetes/projects/core/cdi/kustomization.yaml` (currently CDI `v1.65.0`). Argo CD syncs changes on merge; no node reboot is needed. KubeVirt live-migrates running VMs during its workload update. Check the compatibility comments in both kustomizations when choosing versions.
+
+1. Bump CDI first and let Argo CD sync it. After it is `Synced` and `Healthy`, check Prometheus targets for CDI: CDI `1.66+` requires a bearer token for `/metrics`, so the ServiceMonitor may stop scraping and need authentication.
+2. Bump KubeVirt as a separate Argo CD sync. Do not skip KubeVirt minor versions; step one minor at a time (for example, `1.8` to `1.9`, then `1.9` to `1.10`). Before the `1.9` to `1.10` step, confirm `MigrationStallDetection` is not enabled:
+   ```sh
+   kubectl -n kubevirt get kubevirt kubevirt -o jsonpath='{.spec.configuration.developerConfiguration.featureGates}{"\n"}'
+   ```
+3. Let Argo CD apply server-side. Client-side `kubectl apply` fails on CRD annotation size.
+4. Verify all VMs and VMIs are `Ready` and Argo CD is `Synced` and `Healthy`. `devbox` is live-migratable, and a migration that exceeds 10 minutes is a stop condition for the user (Section 3).
+
+______________________________________________________________________
+
 ## 3. Between-node checks and stop conditions
 
 ### Between-node verification gates
@@ -640,7 +673,7 @@ Every gate below must pass after uncordoning a node before starting the next nod
    - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `csi-cephfsplugin` pod with `pod-operator` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
    - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `pod-operator` in `loki`.)
 5. **Cilium BGP:** `kubectl get ciliumbgpnodeconfigs` shows `peeringState: established` and `5` advertised routes on all three nodes; Prometheus `cilium_bgp_control_plane_session_state == 1` across three series.
-6. **Workloads and hard anti-affinity convergence:** Zero `Pending` pods cluster-wide. All three-replica hard anti-affinity workloads (`argocd-redis-ha-server`, `argocd-redis-ha-haproxy`, `loki-backend`, `loki-write`, `loki-read`, `rook-ceph-rgw-axolotl-object-store-a`, `rook-ceph-rgw-axolotl-private-object-store-a`, and `coredns-internal`) are back to `3/3` `Ready`. Core HA control planes (`istiod`, `axolotl`, `axolotl-internal`, `kyverno-admission-controller`, `jita-controller`, `jita-web`, `jita-talos-provider`) are all `Ready`.
+6. **Workloads and hard anti-affinity convergence:** Zero `Pending` pods cluster-wide. All three-replica hard anti-affinity workloads (`argocd-redis-ha-server`, `argocd-redis-ha-haproxy`, `loki-backend`, `loki-write`, `loki-read`, `rook-ceph-rgw-axolotl-object-store-a`, `rook-ceph-rgw-axolotl-private-object-store-a`, and `coredns-internal`) are back to `3/3` `Ready`. Core control planes (`istiod`, `axolotl`, `axolotl-internal`, `kyverno-admission-controller`, `jita-controller`, `jita-web`) and single-replica `jita-talos-provider` are all `Ready`.
 7. **CNPG and Argo CD:** All six CNPG clusters show `1/1`, `Cluster in healthy state`, and `ContinuousArchiving=True`. All Argo CD `applications.argoproj.io` are `Synced` and `Healthy`.
 8. **Ceph full recovery (after unsetting `noout`):**
    - `ceph status` and Prometheus show `HEALTH_OK` (`ceph_health_status == 0`), `9/9` OSDs up and in, `3/3` mons in quorum, and **100% of PGs `active+clean`** (`sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`).
