@@ -55,10 +55,20 @@ spec:
         severity: warning
     - alert: BackupFailed
       annotations:
-        description: The last backup for {{ $labels.namespace }}/{{ $labels.pod }} failed.
+        description: The last backup for {{ $labels.namespace }} failed.
         summary: The last backup attempt failed.
       expr: |-
-        cnpg_collector_last_failed_backup_timestamp > cnpg_collector_last_available_backup_timestamp
+        (
+          max by (namespace) (cnpg_collector_last_failed_backup_timestamp)
+          >
+          max by (namespace) ({__name__=~"cnpg_collector_last_available_backup_timestamp|barman_cloud_cloudnative_pg_io_last_available_backup_timestamp"})
+        )
+        or
+        (
+          max by (namespace) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp)
+          >
+          max by (namespace) ({__name__=~"cnpg_collector_last_available_backup_timestamp|barman_cloud_cloudnative_pg_io_last_available_backup_timestamp"})
+        )
       for: 1m
       labels:
         severity: warning
