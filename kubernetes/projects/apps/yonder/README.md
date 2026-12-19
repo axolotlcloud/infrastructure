@@ -36,7 +36,7 @@ Media isn't in these backups; the bucket keeps 14 days of old versions.
 
 CNPG restores by creating a new cluster from the backups, archiving to a new folder (`serverName`).
 
-1. Add `yonder` to `autoSyncExclusions` in `root/bootstrap/applicationset.yaml` and push, then stop the app: `kubectl -n yonder scale deploy/web deploy/collab deploy/worker --replicas=0`.
+1. Add `yonder` to `autoSyncExclusions` in `kubernetes/projects/root/bootstrap/applicationset.yaml` and push, then stop the app: `kubectl -n yonder scale deploy/web deploy/collab deploy/worker --replicas=0`.
 2. In `postgres.yaml`, add the recovery source and a new archive folder, then push:
    ```yaml
    spec:

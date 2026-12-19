@@ -65,12 +65,13 @@ nav = [
     "kubernetes/gitops.md",
     "kubernetes/observability.md",
   ]},
+  {"Public Services" = [
+    {"Hubble" = "https://hubble.axolotl.cloud"},
+  ]},
   {"Internal Services" = [
     {"Argo CD" = "https://argocd.axolotl.cloud"},
     {"Ceph" = "https://ceph.axolotl.cloud"},
     {"Grafana" = "https://grafana.axolotl.cloud"},
-    {"Hubble" = "https://hubble.axolotl.cloud"},
-    {"Kiali" = "https://kiali.axolotl.cloud"},
   ]},
 ]
 
