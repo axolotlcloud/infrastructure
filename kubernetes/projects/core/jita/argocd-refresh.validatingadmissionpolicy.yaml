@@ -1,7 +1,7 @@
 # Restricts the devbox ServiceAccount's Application updates in argocd to
-# setting the argocd.argoproj.io/refresh annotation; it can't remove one. Spec, operation, status,
-# labels, finalizers, owner references, and every other annotation must stay
-# the same.
+# setting the argocd.argoproj.io/refresh annotation; it can't remove one.
+# Spec, operation, status, labels, finalizers, owner references, and every
+# other annotation must stay the same.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
