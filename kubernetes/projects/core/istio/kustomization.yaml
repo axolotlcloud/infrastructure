@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-- https://raw.githubusercontent.com/istio/istio/refs/tags/1.29.2/samples/addons/extras/prometheus-operator.yaml
+- https://raw.githubusercontent.com/istio/istio/refs/tags/1.30.10/samples/addons/extras/prometheus-operator.yaml
 - ./gateway.configmap.yaml
 - ./gateway.yaml
 - ./https-redirect.httproute.yaml
@@ -18,29 +18,66 @@ helmCharts:
   releaseName: istio-base
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: base.values.yaml
-  version: 1.29.2
+  version: 1.30.10
   includeCRDs: true
 - name: istiod
   namespace: istio-system
   releaseName: istio-istiod
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: istiod.values.yaml
-  version: 1.29.2
+  version: 1.30.10
   includeCRDs: true
 - name: cni
   namespace: istio-system
   releaseName: istio-cni
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: cni.values.yaml
-  version: 1.29.2
+  version: 1.30.10
 - name: ztunnel
   namespace: istio-system
   releaseName: istio-ztunnel
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: ztunnel.values.yaml
-  version: 1.29.2
+  version: 1.30.10
 
 patches:
+# Argo CD sync order for the ambient upgrade: base (including the CRDs), then
+# istiod and its revision, then CNI, ztunnel, and the gateways. The previous
+# istiod revision is pruned last by the Application sync policy.
+- target:
+    labelSelector: app.kubernetes.io/instance=istio-base
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+      value: "-2"
+# The default validator webhook belongs with istiod, not the base wave.
+- target:
+    group: admissionregistration.k8s.io
+    kind: ValidatingWebhookConfiguration
+    name: istiod-default-validator
+    version: v1
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+      value: "-1"
+- target:
+    labelSelector: app.kubernetes.io/instance=istio-istiod
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+      value: "-1"
+- target:
+    labelSelector: app.kubernetes.io/instance=istio-cni
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+      value: "0"
+- target:
+    labelSelector: app.kubernetes.io/instance=istio-ztunnel
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+      value: "0"
 - target:
     group: admissionregistration.k8s.io
     kind: ValidatingWebhookConfiguration

@@ -43,13 +43,16 @@ env:
 envVarFrom: []
 
 # Settings related to the untaint controller
-# This controller will remove `cni.istio.io/not-ready` from nodes when the istio-cni pod becomes ready
+# This controller will remove the named taint (default `cni.istio.io/not-ready`) from nodes when the istio-cni pod becomes ready.
 # It should be noted that cluster operator/owner is responsible for having the taint set by their infrastructure provider when new nodes are added to the cluster; the untaint controller does not taint nodes
 taint:
   # Controls whether or not the untaint controller is active
+  # When enabled, this automatically sets PILOT_ENABLE_NODE_UNTAINT_CONTROLLERS environment variable to true in the istiod deployment.
   enabled: false
   # What namespace the untaint controller should watch for istio-cni pods. This is only required when istio-cni is running in a different namespace than istiod
   namespace: ""
+  # The taint key used by the node-untaint controller to identify nodes that should be untainted.
+  name: cni.istio.io/not-ready
 
 affinity: {}
 
@@ -82,7 +85,7 @@ topologySpreadConstraints:
   labelSelector:
     matchLabels:
       app: istiod
-      istio.io/rev: "1-29-2"
+      istio.io/rev: "1-30-10"
   matchLabelKeys:
   - pod-template-hash
 
@@ -219,7 +222,7 @@ telemetry:
     stackdriver:
       enabled: false
 # Revision is set as 'version' label and part of the resource names when installing multiple control planes.
-revision: "1-29-2"
+revision: "1-30-10"
 
 # Revision tags are aliases to Istio control plane revisions
 revisionTags:
@@ -270,10 +273,10 @@ global:
 
     # Default hub for Istio images.
     # Releases are published to docker hub under 'istio' project.
-    # Dev builds from prow are on gcr.io
+    # Dev builds from prow are on registry.istio.io/testing.
   hub: docker.io/istio
   # Default tag for Istio images.
-  tag: 1.29.2
+  tag: 1.30.10
   # Variant of the image to use.
   # Currently supported are: [debug, distroless]
   variant: ""
@@ -447,6 +450,11 @@ global:
   # CSR clients such as the Istio Agent and ingress gateways can use this to specify the CA endpoint.
   # If not set explicitly, default to the Istio discovery address.
   caAddress: ""
+
+  # Select a custom name for istiod's CA root cert. When set, this is used as the
+  # ConfigMap name, and as the suffix of the ClusterTrustBundle name
+  # (istio.io:istiod-ca:<trustBundleName>).
+  trustBundleName: ""
 
   # Enable control of remote clusters.
   externalIstiod: false
