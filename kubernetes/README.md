@@ -8,28 +8,30 @@
   <p align="center">All of your axolotls in one place.</p>
 </div>
 
-| Service       | URL                               | Access              |
-| ------------- | --------------------------------- | ------------------- |
-| Argo CD       | https://argocd.axolotl.cloud      | Internal            |
-| Audrey Asked  | https://audreyasked.com           | Public              |
-| Axolotl Cloud | https://axolotl.cloud             | Public              |
-| Ceph          | https://ceph.axolotl.cloud        | Internal            |
-| Dennis Pham   | https://dennispham.me             | Public              |
-| Grafana       | https://grafana.axolotl.cloud     | Internal            |
-| Hubble        | https://hubble.axolotl.cloud      | Public              |
-| Immich        | https://photos.axolotl.cloud      | Public and internal |
-| Jellyfin      | https://watch.axolotl.cloud       | Public and internal |
-| Jellyseerr    | https://request.axolotl.cloud     | Public and internal |
-| jita          | https://jita.axolotl.cloud        | Internal            |
-| OpenCloud     | https://office.axolotl.cloud      | Public and internal |
-| Prowlarr      | https://prowlarr.axolotl.cloud    | Internal            |
-| qBittorrent   | https://qbittorrent.axolotl.cloud | Internal            |
-| Radarr        | https://radarr.axolotl.cloud      | Internal            |
-| S3            | https://s3.axolotl.cloud          | Public and internal |
-| Sonarr        | https://sonarr.axolotl.cloud      | Internal            |
-| Sure          | https://finance.axolotl.cloud     | Public and internal |
-| Whoami        | https://whoami.axolotl.cloud      | Public and internal |
-| Yonder        | https://yonder.sh                 | Public              |
+| Service               | URL                                     | Access              |
+| --------------------- | --------------------------------------- | ------------------- |
+| Argo CD               | https://argocd.axolotl.cloud            | Internal            |
+| Audrey Asked          | https://audreyasked.com                 | Public              |
+| Axolotl Cloud         | https://axolotl.cloud                   | Public              |
+| Ceph                  | https://ceph.axolotl.cloud              | Internal            |
+| Dennis Pham           | https://dennispham.me                   | Public              |
+| Grafana               | https://grafana.axolotl.cloud           | Internal            |
+| Hubble                | https://hubble.axolotl.cloud            | Public              |
+| Immich                | https://photos.axolotl.cloud            | Public and internal |
+| Jellyfin              | https://watch.axolotl.cloud             | Public and internal |
+| Jellyseerr            | https://request.axolotl.cloud           | Public and internal |
+| jita                  | https://jita.axolotl.cloud              | Internal            |
+| OpenCloud             | https://office.axolotl.cloud            | Public and internal |
+| OpenCloud Collabora   | https://office-collabora.axolotl.cloud  | Public and internal |
+| OpenCloud WOPI server | https://office-wopiserver.axolotl.cloud | Public and internal |
+| Prowlarr              | https://prowlarr.axolotl.cloud          | Internal            |
+| qBittorrent           | https://qbittorrent.axolotl.cloud       | Internal            |
+| Radarr                | https://radarr.axolotl.cloud            | Internal            |
+| S3                    | https://s3.axolotl.cloud                | Public and internal |
+| Sonarr                | https://sonarr.axolotl.cloud            | Internal            |
+| Sure                  | https://finance.axolotl.cloud           | Public and internal |
+| Whoami                | https://whoami.axolotl.cloud            | Public and internal |
+| Yonder                | https://yonder.sh                       | Public              |
 
 ## Access
 

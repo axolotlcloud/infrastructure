@@ -6,7 +6,7 @@ icon: lucide/telescope
 
 ## Metrics
 
-We collect cluster metrics with [Prometheus](https://prometheus.io/), deployed with the [Prometheus Operator](https://prometheus-operator.dev/). Alongside it, we run [Alertmanager](https://github.com/prometheus/alertmanager), [Node exporter](https://github.com/prometheus/node_exporter), [kube-state-metrics](https://github.com/kubernetes/kube-state-metrics), and more. Components expose their metrics to Prometheus with `ServiceMonitor` and `PodMonitor` resources, including the Envoy proxies of our Istio ingress gateways and waypoints.
+We collect cluster metrics with [Prometheus](https://prometheus.io/), deployed with the [Prometheus Operator](https://prometheus-operator.dev/). Alongside it, we run [Alertmanager](https://github.com/prometheus/alertmanager), [Node exporter](https://github.com/prometheus/node_exporter), [kube-state-metrics](https://github.com/kubernetes/kube-state-metrics), and more. Components expose their metrics to Prometheus with `ServiceMonitor` and `PodMonitor` resources, including the Envoy proxies of our Istio ingress gateways.
 
 ## Logs
 
@@ -24,7 +24,7 @@ Here are a couple of example dashboards:
 
 ## Network & Mesh
 
-[Hubble](https://github.com/cilium/hubble) provides visibility into network flows, and [Kiali](https://kiali.io/) visualizes traffic in the service mesh. Learn more about both on the [networking page](./networking.md).
+[Hubble](https://github.com/cilium/hubble) provides visibility into network flows. Learn more about it on the [networking page](./networking.md).
 
 ## Future Plans
 

@@ -4,7 +4,7 @@ icon: lucide/route
 
 # Accessing Services
 
-With [split-horizon DNS](https://en.wikipedia.org/wiki/Split-horizon_DNS), each service we host has a single hostname (e.g. `photos.axolotl.cloud`) no matter where it is accessed from. There are two ingress gateways in the cluster:
+With [split-horizon DNS](https://en.wikipedia.org/wiki/Split-horizon_DNS), each hostname we host resolves the same way no matter where it is accessed from (e.g. `photos.axolotl.cloud`). Some services use more than one hostname, such as OpenCloud's `office.axolotl.cloud`, `office-collabora.axolotl.cloud`, and `office-wopiserver.axolotl.cloud`. There are two ingress gateways in the cluster:
 
 - The public ingress gateway receives traffic from the internet, which is proxied through Cloudflare.
 - The internal ingress gateway receives traffic from devices on our network and devices connected to our VPN.
@@ -91,8 +91,8 @@ The router only forwards HTTPS traffic from the internet, and only to the public
 
 ## More on Split-Horizon DNS
 
-Our internal DNS service is a second deployment of [CoreDNS](https://coredns.io) in the cluster with the [k8s_gateway](https://github.com/k8s-gateway/k8s_gateway) plugin, separate from the cluster DNS that pods use to resolve Kubernetes services. The plugin watches the routes attached to the internal ingress gateway and answers queries for their hostnames with the gateway's IP address, so we do not have to manage internal DNS records by hand. All other queries are forwarded to Cloudflare's 1.1.1.1.
+Our internal DNS service is a second deployment of [CoreDNS](https://coredns.io) in the cluster with the [k8s_gateway](https://github.com/k8s-gateway/k8s_gateway) plugin, separate from the cluster DNS that pods use to resolve Kubernetes services. The plugin watches `HTTPRoute` and `Service` resources. It answers queries for routes attached to the internal ingress gateway with the gateway's IP address, and queries for annotated `LoadBalancer` services with their own IP address, such as `devbox.axolotl.cloud`, so we do not have to manage internal DNS records by hand. All other queries are forwarded to Cloudflare's 1.1.1.1.
 
-For hostnames with internal routes, queries for `AAAA` and `HTTPS` records return empty answers instead of falling through to our public DNS records. Otherwise, clients on our network could pick up Cloudflare's IP addresses from those records and attempt to connect through the public gateway instead.
+For internally resolved hostnames, queries for `AAAA` and `HTTPS` records return empty answers instead of falling through to our public DNS records. Otherwise, clients on our network could pick up Cloudflare's IP addresses from those records and attempt to connect through the public gateway instead.
 
 [^1]: Learn more about our Cloudflare setup [here](./index.md#cloudflare).
