@@ -81,7 +81,9 @@ spec:
             - talos-reboot
             - talos-upgrade-os
             - talos-upgrade-k8s
+            - talos-rollback
             - talos-clear-fence
+            - talos-break-glass
           grants:
           - name: secrets-reader
             provider: kubernetes
@@ -222,6 +224,15 @@ spec:
               operation: UpgradeK8s
               endpoints: *talos-nodes
               maxMinorStep: 1
+          - name: talos-rollback
+            provider: talos
+            target: Required
+            defaultDuration: 30m
+            maxDuration: 1h
+            config:
+              mode: controller
+              operation: Rollback
+              endpoints: *talos-nodes
           - name: talos-clear-fence
             provider: talos
             target: Required
@@ -230,4 +241,17 @@ spec:
             config:
               mode: controller
               operation: ClearFence
+              endpoints: *talos-nodes
+          # Talos os:admin for incidents the controller operations can't handle.
+          # Releasing the request doesn't revoke an issued certificate; it
+          # expires at the request's deadline.
+          - name: talos-break-glass
+            provider: talos
+            target: None
+            defaultDuration: 10m
+            maxDuration: 15m
+            config:
+              breakGlass: true
+              roles:
+              - os:admin
               endpoints: *talos-nodes

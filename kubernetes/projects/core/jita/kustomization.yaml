@@ -4,9 +4,9 @@ kind: Kustomization
 # jita's base, web interface, and Talos provider. Keep all refs, the image tag
 # and digest, and the jita flake input in nixos/ on the same release.
 resources:
-- https://github.com/axolotlcloud/jita/deploy?ref=v0.3.1
-- https://github.com/axolotlcloud/jita/deploy/web?ref=v0.3.1
-- https://github.com/axolotlcloud/jita/deploy/providers/talos?ref=v0.3.1
+- https://github.com/axolotlcloud/jita/deploy?ref=5db478163fc3945327992bca9c5f15e9869fa455
+- https://github.com/axolotlcloud/jita/deploy/web?ref=5db478163fc3945327992bca9c5f15e9869fa455
+- https://github.com/axolotlcloud/jita/deploy/providers/talos?ref=5db478163fc3945327992bca9c5f15e9869fa455
 - ./accesscatalog.clusterpolicy.yaml
 - ./cnpg-backup.clusterrole.yaml
 - ./devbox-migrate.clusterrole.yaml
@@ -77,6 +77,25 @@ patches:
       path: /metadata/labels
       value:
         istio.io/dataplane-mode: ambient
+# jita-talos-manifest-sync may only hold its RBAC while the admission policy
+# that bounds it is enforcing: the policy syncs first, the bindings that grant
+# the RBAC sync last, and pruning removes them in the reverse order.
+- target:
+    kind: ValidatingAdmissionPolicy|ValidatingAdmissionPolicyBinding
+    name: jita-talos-provider-manifest-sync
+  patch: |-
+    - op: add
+      path: /metadata/annotations
+      value:
+        argocd.argoproj.io/sync-wave: "-1"
+- target:
+    kind: ClusterRoleBinding|RoleBinding
+    name: jita-talos-provider-manifest-sync-.*
+  patch: |-
+    - op: add
+      path: /metadata/annotations
+      value:
+        argocd.argoproj.io/sync-wave: "2"
 - path: ./controller.deployment.yaml
 - path: ./talos-provider.deployment.yaml
 - path: ./web.deployment.yaml
