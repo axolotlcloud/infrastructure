@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
 - https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.3/cnpg-1.30.3.yaml
+- https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml
 - ./podmonitor.yaml
 - ./prometheusrule.yaml
 
@@ -23,3 +24,14 @@ patches:
     kind: Namespace
     name: cnpg-system
   path: ../../../common/jita/sensitive-namespace.patch.yaml
+- target:
+    kind: Deployment
+    name: barman-cloud
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/containers/0/resources
+      value:
+        requests:
+          memory: 128Mi
+        limits:
+          memory: 128Mi
