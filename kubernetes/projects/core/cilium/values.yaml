@@ -3,9 +3,6 @@ debug:
   verbose: ~
 k8sServiceHost: localhost
 k8sServicePort: 7445
-image:
-  tag: "v1.17.6"
-  digest: "sha256:544de3d4fed7acba72758413812780a4972d47c39035f2a06d6145d8644a3353"
 securityContext:
   capabilities:
     ciliumAgent:
@@ -45,10 +42,6 @@ hostPort:
   enabled: false
 socketLB:
   hostNamespaceOnly: true
-certgen:
-  image:
-    tag: "v0.2.1"
-    digest: "sha256:ab6b1928e9c5f424f6b0f51c68065b9fd85e2f8d3e5f21fbd1a3cb27e6fb9321"
 hubble:
   metrics:
     serviceMonitor:
@@ -64,9 +57,6 @@ hubble:
       labelValue: grafana
   relay:
     enabled: true
-    image:
-      tag: "v1.17.6"
-      digest: "sha256:7d17ec10b3d37341c18ca56165b2f29a715cb8ee81311fd07088d8bf68c01e60"
     prometheus:
       enabled: true
       serviceMonitor:
@@ -116,9 +106,6 @@ dashboards:
   label: dashboards
   labelValue: grafana
 envoy:
-  image:
-    tag: "v1.33.4-1752151664-7c2edb0b44cf95f326d628b837fcdd845102ba68"
-    digest: "sha256:318eff387835ca2717baab42a84f35a83a5f9e7d519253df87269f80b9ff0171"
   prometheus:
     serviceMonitor:
       enabled: true
@@ -128,12 +115,6 @@ envoy:
         targetLabel: node
         replacement: ${1}
 operator:
-  image:
-    tag: "v1.17.6"
-    genericDigest: "sha256:91ac3bf7be7bed30e90218f219d4f3062a63377689ee7246062fa0cc3839d096"
-    azureDigest: "sha256:1b7e193ccbc718f723993a0f11eb8fbf16376e822fe8c4dc792d7696701d57c8"
-    awsDigest: "sha256:24db5c811e24e51e7ce166e8e056967875bf3544cc2ead6984f34f705fe71847"
-    alibabacloudDigest: "sha256:5352e670719dc61f059c1e1a04bc0563c2144738386fa7236dc167ff3fef4c64"
   tolerations:
   - operator: Exists
   prometheus:
@@ -144,15 +125,8 @@ operator:
     enabled: true
     label: dashboards
     labelValue: grafana
-preflight:
-  image:
-    tag: "v1.17.6"
-    digest: "sha256:544de3d4fed7acba72758413812780a4972d47c39035f2a06d6145d8644a3353"
 clustermesh:
   apiserver:
-    image:
-      tag: "v1.17.6"
-      digest: "sha256:f619e97432db427e1511bf91af3be8ded418c53a353a09629e04c5880659d1df"
     metrics:
       serviceMonitor:
         enabled: true
@@ -163,15 +137,3 @@ cgroup:
     enabled: false
   hostRoot: /sys/fs/cgroup
 enableK8sTerminatingEndpoint: true
-authentication:
-  mutual:
-    spire:
-      install:
-        agent:
-          image:
-            tag: "1.9.6"
-            digest: "sha256:5106ac601272a88684db14daf7f54b9a45f31f77bb16a906bd5e87756ee7b97c"
-        server:
-          image:
-            tag: "1.9.6"
-            digest: "sha256:59a0b92b39773515e25e68a46c40d3b931b9c1860bc445a79ceb45a805cab8b4"
