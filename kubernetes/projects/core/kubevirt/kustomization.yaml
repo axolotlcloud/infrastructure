@@ -10,6 +10,7 @@ kind: Kustomization
 resources:
 - https://github.com/kubevirt/kubevirt/releases/download/v1.8.4/kubevirt-operator.yaml
 - ./kubevirt.yaml
+- ./prometheusrule.yaml
 
 patches:
 - target:

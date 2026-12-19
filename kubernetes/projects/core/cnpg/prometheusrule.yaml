@@ -80,3 +80,43 @@ spec:
       for: 1m
       labels:
         severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cnpg-upgrade-alerts
+  namespace: cnpg-system
+spec:
+  groups:
+  - name: cnpg-upgrade
+    rules:
+    - alert: CNPGPrimaryDown
+      annotations:
+        description: 'CloudNativePG instance {{ $labels.namespace }}/{{ $labels.pod }} is down or its metrics endpoint is unreachable.'
+        summary: A CloudNativePG primary is down.
+      expr: |-
+        (cnpg_collector_up == 0)
+        or on(namespace, pod)
+        (up{job=~".*/postgres-metrics"} == 0)
+      for: 5m
+      labels:
+        severity: critical
+    - alert: CNPGWALArchiveBacklog
+      annotations:
+        description: '{{ $value }} WAL segments are waiting to be archived for {{ $labels.namespace }}/{{ $labels.pod }}.'
+        summary: CloudNativePG WAL archiving is behind.
+      expr: cnpg_collector_pg_wal_archive_status{value="ready"} > 0
+      for: 10m
+      labels:
+        severity: warning
+    - alert: CNPGStaleBackup
+      annotations:
+        description: 'The last available backup for the CloudNativePG cluster in {{ $labels.namespace }} is more than 26 hours old.'
+        summary: A CloudNativePG cluster has no recent backup.
+      expr: |-
+        (time() - max by (namespace) (
+          {__name__=~"cnpg_collector_last_available_backup_timestamp|barman_cloud_cloudnative_pg_io_last_available_backup_timestamp"}
+        )) > 26 * 3600
+      for: 10m
+      labels:
+        severity: warning
