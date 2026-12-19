@@ -4,7 +4,7 @@
 { inputs, ... }:
 {
   flake-file.inputs.jita = {
-    url = "github:axolotlcloud/jita/v0.3.1";
+    url = "github:axolotlcloud/jita/v0.4.1";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
