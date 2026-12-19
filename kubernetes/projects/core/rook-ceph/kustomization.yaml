@@ -2,13 +2,14 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-- https://raw.githubusercontent.com/rook/rook/v1.17.7/deploy/examples/common.yaml
-- https://raw.githubusercontent.com/rook/rook/v1.17.7/deploy/examples/crds.yaml
-- https://raw.githubusercontent.com/rook/rook/v1.17.7/deploy/examples/operator.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/common.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/crds.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/operator.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/csi-operator.yaml
 - https://github.com/kubernetes-csi/external-snapshotter/client/config/crd?ref=v8.3.0
 - https://github.com/kubernetes-csi/external-snapshotter/deploy/kubernetes/snapshot-controller?ref=v8.3.0
-- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.17.7/deploy/examples/monitoring/rbac.yaml
-- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.17.7/deploy/examples/monitoring/localrules.yaml
+- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.18.11/deploy/examples/monitoring/rbac.yaml
+- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.18.11/deploy/examples/monitoring/localrules.yaml
 - ./blockpool.yaml
 - ./cluster.yaml
 - ./dashboard.httproute.yaml
@@ -26,6 +27,16 @@ resources:
 
 patches:
 - path: ./operator.configmap.yaml
+- target:
+    kind: Deployment
+    name: ceph-csi-controller-manager
+    namespace: rook-ceph
+  patch: |-
+    - op: remove
+      path: /spec/template/spec/containers/0/resources/limits/cpu
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/requests/memory
+      value: 128Mi
 - target:
     kind: CustomResourceDefinition
   patch: |-
