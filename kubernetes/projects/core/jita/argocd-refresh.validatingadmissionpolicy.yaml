@@ -1,5 +1,5 @@
 # Restricts the devbox ServiceAccount's Application updates in argocd to
-# setting the argocd.argoproj.io/refresh annotation. Spec, operation, status,
+# setting the argocd.argoproj.io/refresh annotation; it can't remove one. Spec, operation, status,
 # labels, finalizers, owner references, and every other annotation must stay
 # the same.
 apiVersion: admissionregistration.k8s.io/v1
@@ -47,9 +47,9 @@ spec:
     message: devbox may only set the argocd.argoproj.io/refresh annotation on an Application
   - expression: |-
       request.operation != 'UPDATE' ||
-      !(variables.refreshKey in variables.newAnnotations) ||
-      variables.newAnnotations[variables.refreshKey] in ['normal', 'hard']
-    message: argocd.argoproj.io/refresh must be normal or hard
+      (variables.refreshKey in variables.newAnnotations &&
+        variables.newAnnotations[variables.refreshKey] in ['normal', 'hard'])
+    message: argocd.argoproj.io/refresh must be set to normal or hard
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -59,3 +59,7 @@ spec:
   policyName: jita-argocd-refresh
   validationActions:
   - Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: argocd
