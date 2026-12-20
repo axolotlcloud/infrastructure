@@ -142,7 +142,10 @@ resourceScope: all
 # K8s DaemonSet update strategy.
 # https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/daemon-set-v1/#DaemonSetSpec).
 updateStrategy:
-  type: OnDelete
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
 
 # DNS policy for the ztunnel pod
 # https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-policy

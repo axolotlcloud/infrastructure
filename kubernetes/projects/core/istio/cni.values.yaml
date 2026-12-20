@@ -140,7 +140,9 @@ tolerations:
 # K8s DaemonSet update strategy.
 # https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/daemon-set-v1/#DaemonSetSpec).
 updateStrategy:
-  type: OnDelete
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 1
 
 # Sets the per-pod terminationGracePeriodSeconds setting.
 # A higher value gives more time for CNI cleanup during rolling updates,
