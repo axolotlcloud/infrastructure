@@ -38,7 +38,8 @@ spec:
       annotations:
         description: Fewer than 2 of the 3 etcd members have been up for more than 2 minutes.
         summary: The etcd cluster is at risk of losing quorum.
-      expr: count(up{job="etcd"} == 1) < 2
+      # sum, not count(up == 1), so zero up targets still yields a sample.
+      expr: (sum(up{job="etcd"}) or vector(0)) < 2
       for: 2m
       labels:
         severity: critical
