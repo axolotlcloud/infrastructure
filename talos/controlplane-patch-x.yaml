@@ -698,6 +698,9 @@ machine:
 cluster:
   allowSchedulingOnControlPlanes: true
   etcd:
+    # Talos 1.11 ships etcd 3.6, which requires every member to run 3.5.32 or
+    # later first. Remove this pin in the change that moves to Talos 1.11.
+    image: gcr.io/etcd-development/etcd:v3.5.37
     extraArgs:
       listen-metrics-urls: http://0.0.0.0:2381
   network:
