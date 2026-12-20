@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-- https://raw.githubusercontent.com/istio/istio/refs/tags/1.30.10/samples/addons/extras/prometheus-operator.yaml
+- https://raw.githubusercontent.com/istio/istio/refs/tags/1.31.6/samples/addons/extras/prometheus-operator.yaml
 - ./gateway.configmap.yaml
 - ./gateway.yaml
 - ./https-redirect.httproute.yaml
@@ -18,27 +18,27 @@ helmCharts:
   releaseName: istio-base
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: base.values.yaml
-  version: 1.30.10
+  version: 1.31.6
   includeCRDs: true
 - name: istiod
   namespace: istio-system
   releaseName: istio-istiod
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: istiod.values.yaml
-  version: 1.30.10
+  version: 1.31.6
   includeCRDs: true
 - name: cni
   namespace: istio-system
   releaseName: istio-cni
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: cni.values.yaml
-  version: 1.30.10
+  version: 1.31.6
 - name: ztunnel
   namespace: istio-system
   releaseName: istio-ztunnel
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: ztunnel.values.yaml
-  version: 1.30.10
+  version: 1.31.6
 
 patches:
 # Argo CD sync order for the ambient upgrade: base (including the CRDs), then
