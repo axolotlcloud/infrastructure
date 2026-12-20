@@ -56,19 +56,6 @@ patches:
     - op: add
       path: /spec/minReadySeconds
       value: 60
-# Keep the previous validator unchanged until the shared defaults switch.
-- target:
-    group: admissionregistration.k8s.io
-    kind: ValidatingWebhookConfiguration
-    name: istiod-default-validator
-    version: v1
-  patch: |-
-    - op: replace
-      path: /metadata/labels/app.kubernetes.io~1version
-      value: "1.29.2"
-    - op: replace
-      path: /metadata/labels/helm.sh~1chart
-      value: base-1.29.2
 - target:
     group: admissionregistration.k8s.io
     kind: ValidatingWebhookConfiguration
