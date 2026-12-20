@@ -22,5 +22,5 @@ spec:
       namespace: sure
       data:
         data:
-          OIDC_CLIENT_ID: "{{ request.object.status.atProvider.applicationId }}"
+          OIDC_CLIENT_ID: "{{ request.object.status.atProvider.clientId }}"
           OIDC_ISSUER: https://login.microsoftonline.com/{{ request.object.status.atProvider.applicationTenantId }}/v2.0
