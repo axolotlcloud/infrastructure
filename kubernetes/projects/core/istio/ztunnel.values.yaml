@@ -1,7 +1,7 @@
 # Hub to pull from. Image will be `Hub/Image:Tag-Variant`
 hub: docker.io/istio
 # Tag to pull from. Image will be `Hub/Image:Tag-Variant`
-tag: 1.30.10
+tag: 1.31.6
 # Variant to pull. Options are "debug" or "distroless". Unset will use the default for the given version.
 variant: ""
 
@@ -103,7 +103,7 @@ terminationGracePeriodSeconds: 30
 
 # Revision is set as 'version' label and part of the resource names when installing multiple control planes.
 # Used to locate the XDS and CA, if caAddress or xdsAddress are not set explicitly.
-revision: "1-30-10"
+revision: "1-31-6"
 
 # The customized CA address to retrieve certificates for the pods in the cluster.
 # CSR clients such as the Istio Agent and ingress gateways can use this to specify the CA endpoint.
