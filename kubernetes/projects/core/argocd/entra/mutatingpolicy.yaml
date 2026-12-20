@@ -1,0 +1,45 @@
+# Argo CD only reads Secrets referenced from argocd-cm when they carry this
+# label, and Crossplane's writeConnectionSecretToRef can't set labels.
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: argocd-client-secret-label
+spec:
+  failurePolicy: Ignore
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: false
+    mutateExisting:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: argocd
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - secrets
+      resourceNames:
+      - argocd-client-secret
+  # resourceNames also matches a generateName prefix when the name is empty.
+  matchConditions:
+  - name: exact-name
+    expression: >-
+      has(object.metadata.name) && object.metadata.name == 'argocd-client-secret'
+  mutations:
+  - patchType: ApplyConfiguration
+    applyConfiguration:
+      expression: |-
+        Object{
+          metadata: Object.metadata{
+            labels: {"app.kubernetes.io/part-of": "argocd"}
+          }
+        }

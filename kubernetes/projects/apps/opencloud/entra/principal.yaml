@@ -4,5 +4,5 @@ metadata:
   name: opencloud
 spec:
   forProvider:
-    applicationIdRef:
+    clientIdRef:
       name: opencloud
