@@ -39,7 +39,7 @@ helmCharts:
   releaseName: istio-cni
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: cni.values.yaml
-  version: 1.29.2
+  version: 1.30.10
 - name: ztunnel
   namespace: istio-system
   releaseName: istio-ztunnel
