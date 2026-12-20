@@ -24,60 +24,36 @@ helmCharts:
   namespace: istio-system
   releaseName: istio-istiod
   repo: https://blob.istio.io/istio-release/charts
-  valuesFile: istiod.values.yaml
-  version: 1.30.10
+  valuesFile: istiod-previous.values.yaml
+  version: 1.29.2
   includeCRDs: true
 - name: cni
   namespace: istio-system
   releaseName: istio-cni
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: cni.values.yaml
-  version: 1.30.10
+  version: 1.29.2
 - name: ztunnel
   namespace: istio-system
   releaseName: istio-ztunnel
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: ztunnel.values.yaml
-  version: 1.30.10
+  version: 1.29.2
 
 patches:
-# Argo CD sync order for the ambient upgrade: base (including the CRDs), then
-# istiod and its revision, then CNI, ztunnel, and the gateways. The previous
-# istiod revision is pruned last by the Application sync policy.
-- target:
-    labelSelector: app.kubernetes.io/instance=istio-base
-  patch: |-
-    - op: add
-      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
-      value: "-2"
-# The default validator webhook belongs with istiod, not the base wave.
+# Keep the previous validator unchanged until the shared defaults switch.
 - target:
     group: admissionregistration.k8s.io
     kind: ValidatingWebhookConfiguration
     name: istiod-default-validator
     version: v1
   patch: |-
-    - op: add
-      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
-      value: "-1"
-- target:
-    labelSelector: app.kubernetes.io/instance=istio-istiod
-  patch: |-
-    - op: add
-      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
-      value: "-1"
-- target:
-    labelSelector: app.kubernetes.io/instance=istio-cni
-  patch: |-
-    - op: add
-      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
-      value: "0"
-- target:
-    labelSelector: app.kubernetes.io/instance=istio-ztunnel
-  patch: |-
-    - op: add
-      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
-      value: "0"
+    - op: replace
+      path: /metadata/labels/app.kubernetes.io~1version
+      value: "1.29.2"
+    - op: replace
+      path: /metadata/labels/helm.sh~1chart
+      value: base-1.29.2
 - target:
     group: admissionregistration.k8s.io
     kind: ValidatingWebhookConfiguration
