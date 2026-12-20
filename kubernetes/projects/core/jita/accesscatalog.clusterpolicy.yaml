@@ -9,6 +9,9 @@
 # Everyday grants also skip kube-system and namespaces labeled
 # jita.axolotl.cloud/sensitive, whose workloads hold credentials that reach
 # beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
+# argocd-refresh explicitly allowlists argocd, and the jita-argocd-refresh
+# ValidatingAdmissionPolicy limits it to setting an Application's refresh
+# annotation.
 # Talos diagnostics use os:reader client certificates, while mutating Talos
 # operations run inside jita-talos-provider and require a fresh sign-in.
 apiVersion: kyverno.io/v1
@@ -61,6 +64,7 @@ spec:
             - pod-exec
             - cnpg-backup
             - devbox-migrate
+            - argocd-refresh
             - talos-cluster-reader
           # Admin and mutating Talos grants need a sign-in from the last five minutes.
           - name: admin-approvers
@@ -81,7 +85,9 @@ spec:
             - talos-reboot
             - talos-upgrade-os
             - talos-upgrade-k8s
+            - talos-rollback
             - talos-clear-fence
+            - talos-break-glass
           grants:
           - name: secrets-reader
             provider: kubernetes
@@ -162,6 +168,19 @@ spec:
             maxDuration: 2h
             config:
               clusterRole: jita-node-maintainer
+          - name: argocd-refresh
+            provider: kubernetes
+            target: Required
+            defaultDuration: 5m
+            maxDuration: 15m
+            config:
+              clusterRole: jita-argocd-refresh
+              namespaceSelector:
+                matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values:
+                  - argocd
           - name: cluster-admin
             provider: kubernetes
             target: None
@@ -222,6 +241,15 @@ spec:
               operation: UpgradeK8s
               endpoints: *talos-nodes
               maxMinorStep: 1
+          - name: talos-rollback
+            provider: talos
+            target: Required
+            defaultDuration: 30m
+            maxDuration: 1h
+            config:
+              mode: controller
+              operation: Rollback
+              endpoints: *talos-nodes
           - name: talos-clear-fence
             provider: talos
             target: Required
@@ -230,4 +258,17 @@ spec:
             config:
               mode: controller
               operation: ClearFence
+              endpoints: *talos-nodes
+          # Talos os:admin for incidents the controller operations can't handle.
+          # Releasing the request doesn't revoke an issued certificate; it
+          # expires at the request's deadline.
+          - name: talos-break-glass
+            provider: talos
+            target: None
+            defaultDuration: 10m
+            maxDuration: 15m
+            config:
+              breakGlass: true
+              roles:
+              - os:admin
               endpoints: *talos-nodes
