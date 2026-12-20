@@ -9,6 +9,7 @@ resources:
 - ./namespace.yaml
 - ./objectbucketclaim.yaml
 - ./objectstoreuser.yaml
+- ./postgres.objectstore.yaml
 - ./postgres.podmonitor.yaml
 - ./postgres.scheduledbackup.yaml
 - ./postgres.yaml
