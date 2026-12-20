@@ -49,22 +49,19 @@ CNPG restores by creating a new cluster from the backups, archiving to a new fol
          #   targetTime: "2027-10-05 08:00:00+00"   # omit to replay to the end
      externalClusters:
      - name: postgres-backup
-       barmanObjectStore:
-         serverName: postgres        # the folder to restore from
-         destinationPath: s3://yonder-backups/
-         endpointURL: http://rook-ceph-rgw-axolotl-private-object-store.rook-ceph.svc:80
-         s3Credentials:
-           accessKeyId:
-             name: rook-ceph-object-user-axolotl-private-object-store-yonder-backups
-             key: AccessKey
-           secretAccessKey:
-             name: rook-ceph-object-user-axolotl-private-object-store-yonder-backups
-             key: SecretKey
-     backup:
-       barmanObjectStore:
-         serverName: postgres-2      # the new folder to archive to (keep the rest of the block)
+       plugin:
+         name: barman-cloud.cloudnative-pg.io
+         parameters:
+           barmanObjectName: yonder-backups
+           serverName: postgres        # the folder to restore from
+     plugins:
+     - name: barman-cloud.cloudnative-pg.io
+       isWALArchiver: true
+       parameters:
+         barmanObjectName: yonder-backups
+         serverName: postgres-2      # the new folder to archive to
    ```
 3. `kubectl -n yonder delete cluster postgres`, sync in Argo CD, and wait until the cluster is healthy.
-4. Sync again (the Deployments come back), remove `yonder` from `autoSyncExclusions`, push, and take a fresh backup: `kubectl cnpg backup postgres -n yonder`.
+4. Sync again (the Deployments come back), remove `yonder` from `autoSyncExclusions`, push, and take a fresh backup: `kubectl cnpg backup postgres -n yonder --method=plugin --plugin-name=barman-cloud.cloudnative-pg.io`.
 
 Next time, restore from `postgres-2` and archive to `postgres-3`.
