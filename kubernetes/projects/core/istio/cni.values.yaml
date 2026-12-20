@@ -149,7 +149,7 @@ updateStrategy:
 terminationGracePeriodSeconds: 30
 
 # Revision is set as 'version' label and part of the resource names when installing multiple control planes.
-revision: "1-30-10"
+revision: "1-31-6"
 
 # For Helm compatibility.
 ownerName: ""
@@ -161,7 +161,7 @@ global:
   hub: docker.io/istio
 
   # Default tag for Istio images.
-  tag: 1.30.10
+  tag: 1.31.6
 
   # Variant of the image to use.
   # Currently supported are: [debug, distroless]
