@@ -24,23 +24,44 @@ helmCharts:
   namespace: istio-system
   releaseName: istio-istiod
   repo: https://blob.istio.io/istio-release/charts
-  valuesFile: istiod.values.yaml
-  version: 1.31.6
+  valuesFile: istiod-previous.values.yaml
+  version: 1.30.10
   includeCRDs: true
 - name: cni
   namespace: istio-system
   releaseName: istio-cni
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: cni.values.yaml
-  version: 1.31.6
+  version: 1.30.10
 - name: ztunnel
   namespace: istio-system
   releaseName: istio-ztunnel
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: ztunnel.values.yaml
-  version: 1.31.6
+  version: 1.30.10
 
 patches:
+- target:
+    kind: DaemonSet
+    name: ztunnel
+    namespace: istio-system
+  patch: |-
+    - op: add
+      path: /spec/minReadySeconds
+      value: 60
+# Keep the previous validator unchanged until the shared defaults switch.
+- target:
+    group: admissionregistration.k8s.io
+    kind: ValidatingWebhookConfiguration
+    name: istiod-default-validator
+    version: v1
+  patch: |-
+    - op: replace
+      path: /metadata/labels/app.kubernetes.io~1version
+      value: "1.30.10"
+    - op: replace
+      path: /metadata/labels/helm.sh~1chart
+      value: base-1.30.10
 - target:
     group: admissionregistration.k8s.io
     kind: ValidatingWebhookConfiguration
