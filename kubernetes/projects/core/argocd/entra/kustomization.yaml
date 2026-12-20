@@ -9,4 +9,3 @@ resources:
 - ./mutatingpolicy.yaml
 - ./password.yaml
 - ./rbac.yaml
-- ./storeconfig.yaml

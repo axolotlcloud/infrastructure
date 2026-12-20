@@ -4,7 +4,6 @@ kind: Kustomization
 resources:
 - ./azuread.provider.yaml
 - ./azuread.providerconfig.yaml
-- ./azuread.runtimeconfig.yaml
 - ./azuread.sealedsecret.yaml
 - ./namespace.yaml
 
