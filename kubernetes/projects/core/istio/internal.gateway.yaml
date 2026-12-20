@@ -4,7 +4,7 @@ metadata:
   name: axolotl-internal
   namespace: istio-ingress
   labels:
-    istio.io/rev: "1-29-2"
+    istio.io/rev: "1-30-10"
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
 spec:
