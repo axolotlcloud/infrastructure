@@ -3,4 +3,4 @@ kind: Provider
 metadata:
   name: upbound-provider-azuread
 spec:
-  package: xpkg.upbound.io/upbound/provider-azuread:v1.8.0
+  package: xpkg.upbound.io/upbound/provider-azuread:v2.0.0
