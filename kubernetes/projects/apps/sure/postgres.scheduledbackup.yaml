@@ -9,6 +9,8 @@ spec:
   # Also take one right away, so point-in-time recovery works from day one.
   immediate: true
   backupOwnerReference: self
-  method: barmanObjectStore
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
   cluster:
     name: postgres
