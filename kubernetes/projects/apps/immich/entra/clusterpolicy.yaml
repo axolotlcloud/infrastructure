@@ -23,5 +23,5 @@ spec:
       data:
         type: Opaque
         stringData:
-          clientId: "{{ request.object.status.atProvider.applicationId }}"
+          clientId: "{{ request.object.status.atProvider.clientId }}"
           issuerUrl: https://login.microsoftonline.com/{{ request.object.status.atProvider.applicationTenantId }}/v2.0

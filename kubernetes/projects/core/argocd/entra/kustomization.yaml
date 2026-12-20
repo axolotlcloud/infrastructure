@@ -6,6 +6,7 @@ resources:
 - ./admins.group.yaml
 - ./application.yaml
 - ./clusterpolicy.yaml
+- ./mutatingpolicy.yaml
 - ./password.yaml
 - ./rbac.yaml
 - ./storeconfig.yaml
