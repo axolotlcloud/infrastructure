@@ -27,6 +27,13 @@ helmCharts:
   valuesFile: istiod-previous.values.yaml
   version: 1.29.2
   includeCRDs: true
+- name: istiod
+  namespace: istio-system
+  releaseName: istio-istiod
+  repo: https://blob.istio.io/istio-release/charts
+  valuesFile: istiod.values.yaml
+  version: 1.30.10
+  includeCRDs: true
 - name: cni
   namespace: istio-system
   releaseName: istio-cni
