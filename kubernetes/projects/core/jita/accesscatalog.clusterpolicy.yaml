@@ -11,10 +11,13 @@
 # beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
 # argocd-refresh explicitly allowlists argocd, and the jita-argocd-refresh
 # ValidatingAdmissionPolicy limits it to setting an Application's refresh
-# annotation. ceph-toolbox explicitly allowlists rook-ceph, and the
-# jita-ceph-toolbox ValidatingAdmissionPolicy limits it to fixed ceph commands
-# in the rook-ceph-tools pod. pod-delete explicitly allowlists the sensitive
-# namespaces node maintenance restarts pods in.
+# annotation. ceph-toolbox explicitly allowlists rook-ceph for exec into the
+# dedicated ceph-maintenance-0 pod (which holds only the mon-only
+# client.maintenance CephX keyring), and the jita-ceph-toolbox
+# ValidatingAdmissionPolicy pins the container and allowlisted commands for all
+# users. pod-evict allowlists loki and rook-ceph for PDB-honoring
+# pods/eviction, and cnpg-primary-delete allowlists the six CNPG namespaces for
+# deleting postgres-1 before drains.
 # Talos diagnostics use os:reader client certificates, while mutating Talos
 # operations run inside jita-talos-provider and require a fresh sign-in.
 apiVersion: kyverno.io/v1
@@ -69,7 +72,8 @@ spec:
             - devbox-migrate
             - argocd-refresh
             - ceph-toolbox
-            - pod-delete
+            - pod-evict
+            - cnpg-primary-delete
             - talos-cluster-reader
           # Admin and mutating Talos grants need a sign-in from the last five minutes.
           - name: admin-approvers
@@ -195,25 +199,48 @@ spec:
               clusterRole: jita-ceph-toolbox
               namespaceSelector:
                 matchExpressions:
+                - key: jita.axolotl.cloud/protected
+                  operator: DoesNotExist
                 - key: kubernetes.io/metadata.name
                   operator: In
                   values:
                   - rook-ceph
-          - name: pod-delete
+          - name: pod-evict
             provider: kubernetes
             target: Required
             defaultDuration: 15m
             maxDuration: 1h
             config:
-              clusterRole: jita-pod-delete
+              clusterRole: jita-pod-evict
               namespaceSelector:
                 matchExpressions:
+                - key: jita.axolotl.cloud/protected
+                  operator: DoesNotExist
                 - key: kubernetes.io/metadata.name
                   operator: In
                   values:
-                  - grafana
                   - loki
                   - rook-ceph
+          - name: cnpg-primary-delete
+            provider: kubernetes
+            target: Required
+            defaultDuration: 15m
+            maxDuration: 1h
+            config:
+              clusterRole: jita-cnpg-primary-delete
+              namespaceSelector:
+                matchExpressions:
+                - key: jita.axolotl.cloud/protected
+                  operator: DoesNotExist
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values:
+                  - audreyasked
+                  - grafana
+                  - immich
+                  - jellyseerr
+                  - sure
+                  - yonder
           - name: cluster-admin
             provider: kubernetes
             target: None

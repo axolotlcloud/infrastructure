@@ -10,6 +10,7 @@ resources:
 - https://raw.githubusercontent.com/rook/rook/refs/tags/v1.17.7/deploy/examples/monitoring/rbac.yaml
 - https://raw.githubusercontent.com/rook/rook/refs/tags/v1.17.7/deploy/examples/monitoring/localrules.yaml
 - ./blockpool.yaml
+- ./ceph-maintenance.yaml
 - ./cluster.yaml
 - ./dashboard.httproute.yaml
 - ./filesystem.yaml

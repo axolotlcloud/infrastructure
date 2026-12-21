@@ -1,19 +1,27 @@
-# Namespaced grant role for running maintenance ceph commands in
-# deploy/rook-ceph-tools. Bound only in rook-ceph by the ceph-toolbox grant, and
-# paired with the jita-ceph-toolbox ValidatingAdmissionPolicy, which limits exec
-# to the toolbox pod and a fixed list of commands.
+# Namespaced grant role for running maintenance ceph commands in the dedicated
+# ceph-maintenance-0 StatefulSet pod (which holds only the mon-only
+# client.maintenance CephX keyring). Bound only in rook-ceph by the
+# ceph-toolbox grant, and paired with the jita-ceph-toolbox
+# ValidatingAdmissionPolicy (wave -1), which pins the container, refuses stdin
+# and TTY, and allowlists the exact commands.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: jita-ceph-toolbox
   labels:
     app.kubernetes.io/part-of: jita
+  annotations:
+    # Sync after the jita-ceph-toolbox ValidatingAdmissionPolicy (wave -1) and
+    # before the generated AccessCatalog (wave 1).
+    argocd.argoproj.io/sync-wave: "0"
 rules:
 # kubectl connects over WebSockets, authorized as get, or SPDY, as create.
 - apiGroups:
   - ""
   resources:
   - pods/exec
+  resourceNames:
+  - ceph-maintenance-0
   verbs:
   - get
   - create
@@ -21,5 +29,7 @@ rules:
   - ""
   resources:
   - pods
+  resourceNames:
+  - ceph-maintenance-0
   verbs:
   - get

@@ -13,6 +13,7 @@ resources:
 - ./ceph-toolbox.clusterrole.yaml
 - ./ceph-toolbox.validatingadmissionpolicy.yaml
 - ./cnpg-backup.clusterrole.yaml
+- ./cnpg-primary-delete.clusterrole.yaml
 - ./devbox-migrate.clusterrole.yaml
 - ./devbox-migrate.validatingadmissionpolicy.yaml
 - ./discord.sealedsecret.yaml
@@ -22,7 +23,7 @@ resources:
 - ./httproute.yaml
 - ./kyverno-cleanup.yaml
 - ./node-maintainer.clusterrole.yaml
-- ./pod-delete.clusterrole.yaml
+- ./pod-evict.clusterrole.yaml
 - ./poddisruptionbudgets.yaml
 - ./session.sealedsecret.yaml
 - ./talos-ca.sealedsecret.yaml
@@ -67,7 +68,10 @@ patches:
       value: jita-ceph-toolbox
     - op: add
       path: /rules/6/resourceNames/-
-      value: jita-pod-delete
+      value: jita-pod-evict
+    - op: add
+      path: /rules/6/resourceNames/-
+      value: jita-cnpg-primary-delete
 # Credential delivery is scoped strictly to devbox (talos-provider.rbac.yaml);
 # remove the unused upstream credential RBAC in the jita namespace.
 - patch: |-

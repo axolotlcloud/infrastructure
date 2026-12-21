@@ -1,14 +1,15 @@
-# Restricts the devbox ServiceAccount's exec in rook-ceph to the
-# rook-ceph-tools pod and the ceph commands node maintenance needs, so the
-# ceph-toolbox grant can't use the toolbox's client.admin keyring for anything
-# else. A CONNECT request carries PodExecOptions, not the pod, so the pod is
-# matched by the name its Deployment gives it. The policy doesn't apply while
-# devbox can read Secrets in rook-ceph (namespace-admin or cluster-admin),
-# which already reaches that keyring.
+# Restricts exec into the dedicated ceph-maintenance-0 pod in rook-ceph for all
+# users to the ceph container, without stdin or a TTY, and to the exact ceph
+# commands node maintenance needs. There is no user or Secrets exemption:
+# maintainers needing full client.admin access use another pod such as
+# rook-ceph-tools. Syncs at wave -1, ahead of the jita-ceph-toolbox ClusterRole
+# (wave 0) and the AccessCatalog (wave 1).
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
   name: jita-ceph-toolbox
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -21,43 +22,35 @@ spec:
       - CONNECT
       resources:
       - pods/exec
-  matchConditions:
-  - name: is-devbox
-    expression: request.userInfo.username == 'system:serviceaccount:devbox:devbox'
-  - name: cannot-read-secrets
-    expression: "!authorizer.group('').resource('secrets').namespace(request.namespace).check('get').allowed()"
+      resourceNames:
+      - ceph-maintenance-0
   variables:
   - name: command
     expression: object.?command.orValue([])
-  - name: url
-    expression: "size(variables.command) == 7 ? string(variables.command[6]) : ''"
   validations:
-  - expression: request.name.matches('^rook-ceph-tools-[a-z0-9]+-[a-z0-9]{5}$')
-    message: devbox may only exec into the rook-ceph-tools pod in rook-ceph
+  - expression: object.?container.orValue('') == 'ceph'
+    message: exec into ceph-maintenance-0 must target the ceph container
   - expression: "!object.?stdin.orValue(false) && !object.?tty.orValue(false)"
-    message: devbox may not exec into rook-ceph-tools with stdin or a TTY
+    message: exec into ceph-maintenance-0 may not use stdin or a TTY
   - expression: |-
       variables.command in [
         ['ceph', 'status'],
         ['ceph', 'health', 'detail'],
-        ['ceph', 'pg', 'stat'],
-        ['ceph', 'balancer', 'status'],
-        ['ceph', 'balancer', 'off'],
-        ['ceph', 'balancer', 'on'],
         ['ceph', 'osd', 'set', 'noout'],
         ['ceph', 'osd', 'unset', 'noout'],
         ['ceph', 'mgr', 'fail'],
-      ] ||
-      variables.command == ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', variables.url] &&
-      (variables.url == 'https://s3.axolotl.cloud/' ||
-        variables.url.matches('^http://10\\.244\\.[0-9]{1,3}\\.[0-9]{1,3}:8080/$'))
-    message: >-
-      devbox may only run the allowlisted ceph and curl commands in rook-ceph-tools
+        ['ceph', 'config', 'get', 'mgr', 'mgr/balancer/active'],
+        ['ceph', 'config', 'set', 'mgr', 'mgr/balancer/active', 'false'],
+        ['ceph', 'config', 'set', 'mgr', 'mgr/balancer/active', 'true'],
+      ]
+    message: exec into ceph-maintenance-0 may only run the allowlisted ceph commands
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
   name: jita-ceph-toolbox
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   policyName: jita-ceph-toolbox
   validationActions:

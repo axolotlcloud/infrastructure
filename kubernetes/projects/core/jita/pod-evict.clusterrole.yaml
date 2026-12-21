@@ -1,0 +1,16 @@
+# Namespaced grant role for evicting pods through the Eviction API so
+# PodDisruptionBudgets stay enforced. Bound by the pod-evict grant only in
+# loki and rook-ceph, where pod-operator doesn't reach.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: jita-pod-evict
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods/eviction
+  verbs:
+  - create

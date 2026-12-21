@@ -1,0 +1,152 @@
+# Dedicated maintenance CephX client and pod for the jita ceph-toolbox grant.
+# Keeping a separate pod with a mon-only CephX identity ensures that even if
+# the jita-ceph-toolbox ValidatingAdmissionPolicy were absent, exec into
+# ceph-maintenance-0 cannot reach client.admin, mgr commands, or config dump
+# (which exposes the dashboard RGW admin secret under `allow service mon r`).
+apiVersion: ceph.rook.io/v1
+kind: CephClient
+metadata:
+  name: maintenance
+  namespace: rook-ceph
+spec:
+  caps:
+    mon: >-
+      allow command "status", allow command "health" with detail="detail", allow command "osd set" with key="noout", allow command "osd unset" with key="noout", allow command "mgr fail", allow command "config get" with who="mgr" key="mgr/balancer/active", allow command "config set" with who="mgr" name="mgr/balancer/active" value="false", allow command "config set" with who="mgr" name="mgr/balancer/active" value="true"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ceph-maintenance
+  namespace: rook-ceph
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ceph-maintenance
+  namespace: rook-ceph
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: ceph-maintenance
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ceph-maintenance
+  namespace: rook-ceph
+spec:
+  serviceName: ceph-maintenance
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ceph-maintenance
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ceph-maintenance
+    spec:
+      serviceAccountName: ceph-maintenance
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 2016
+        runAsGroup: 2016
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: ceph
+        image: quay.io/ceph/ceph:v19.2.3
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: CEPH_ARGS
+          value: --name client.maintenance
+        command:
+        - /bin/bash
+        - -euo
+        - pipefail
+        - -c
+        - |
+          CEPH_CONFIG="/etc/ceph/ceph.conf"
+          MON_CONFIG="/etc/rook/mon-endpoints"
+          KEYRING_FILE="/etc/ceph/keyring"
+
+          trap 'exit 0' TERM INT
+
+          write_endpoints() {
+            endpoints=$(cat "${MON_CONFIG}")
+            mon_endpoints=$(echo "${endpoints}" | sed 's/[a-z0-9_-]\+=//g')
+            cat <<EOF > "${CEPH_CONFIG}.tmp"
+          [global]
+          mon_host = ${mon_endpoints}
+
+          [client.maintenance]
+          keyring = ${KEYRING_FILE}
+          EOF
+            mv "${CEPH_CONFIG}.tmp" "${CEPH_CONFIG}"
+          }
+
+          umask 077
+          ceph_secret=$(cat /var/lib/rook-ceph-client/secret.keyring)
+          cat <<EOF > "${KEYRING_FILE}"
+          [client.maintenance]
+          key = ${ceph_secret}
+          EOF
+          umask 022
+
+          write_endpoints
+
+          real_path=$(realpath "${MON_CONFIG}")
+          initial_time=$(stat -c %Z "${real_path}")
+          while true; do
+            real_path=$(realpath "${MON_CONFIG}")
+            latest_time=$(stat -c %Z "${real_path}")
+            if [[ "${latest_time}" != "${initial_time}" ]]; then
+              write_endpoints
+              initial_time=${latest_time}
+            fi
+            sleep 10 &
+            wait $!
+          done
+        resources:
+          requests:
+            cpu: 50m
+            memory: 256Mi
+          limits:
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: ceph-config
+          mountPath: /etc/ceph
+        - name: tmp
+          mountPath: /tmp
+        - name: mon-endpoint-volume
+          mountPath: /etc/rook
+          readOnly: true
+        - name: ceph-maintenance-secret
+          mountPath: /var/lib/rook-ceph-client
+          readOnly: true
+      volumes:
+      - name: ceph-config
+        emptyDir: {}
+      - name: tmp
+        emptyDir: {}
+      - name: mon-endpoint-volume
+        configMap:
+          name: rook-ceph-mon-endpoints
+          defaultMode: 0444
+          items:
+          - key: data
+            path: mon-endpoints
+      - name: ceph-maintenance-secret
+        secret:
+          secretName: rook-ceph-client-maintenance
+          defaultMode: 0400
+          items:
+          - key: maintenance
+            path: secret.keyring

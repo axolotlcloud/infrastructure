@@ -1,0 +1,19 @@
+# Namespaced grant role for deleting a single-instance CloudNativePG primary
+# pod (postgres-1) before draining its host node, because its PDB blocks
+# eviction. Bound by the cnpg-primary-delete grant only in the six CNPG
+# namespaces.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: jita-cnpg-primary-delete
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  resourceNames:
+  - postgres-1
+  verbs:
+  - delete
