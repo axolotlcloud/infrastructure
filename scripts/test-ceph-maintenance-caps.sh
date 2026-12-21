@@ -7,8 +7,11 @@
 #   scripts/test-ceph-maintenance-caps.sh
 #
 # Environment overrides:
-#   CEPH_BIN  Directory containing ceph, ceph-mon, ceph-mgr, ceph-authtool,
-#             and monmaptool. Auto-detected from PATH or /nix/store if unset.
+#   CEPH_BIN                   Directory containing ceph, ceph-mon, ceph-mgr,
+#                              ceph-authtool, and monmaptool. Auto-detected
+#                              from PATH or /nix/store if unset.
+#   REQUIRE_PROD_CEPH_VERSION  Set to 1 to fail if local Ceph version does not
+#                              match the image tag in ceph-maintenance.yaml.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -60,8 +63,23 @@ if grep -q 'allow service mon' <<<"$mon_cap"; then
   exit 1
 fi
 
+prod_image=$(yq_cmd eval 'select(.kind == "StatefulSet" and .metadata.name == "ceph-maintenance") | .spec.template.spec.containers[0].image' "$manifest")
+prod_version=${prod_image##*:v}
+
 ceph_bin=$(find_ceph_bin)
+ceph_version=$("$ceph_bin/ceph" --version)
 echo "Using Ceph binaries: $ceph_bin"
+echo "Local Ceph version:  $ceph_version"
+echo "Production image:    $prod_image (expected version $prod_version)"
+if [[ $ceph_version == *" $prod_version "* ]]; then
+  echo "Version parity:      matches production v${prod_version}"
+else
+  echo "NOTE: local Ceph does not match production v${prod_version} (set REQUIRE_PROD_CEPH_VERSION=1 to enforce exact parity)" >&2
+  if [[ ${REQUIRE_PROD_CEPH_VERSION:-0} == "1" ]]; then
+    echo "FAIL: REQUIRE_PROD_CEPH_VERSION=1 set, refusing non-production Ceph build" >&2
+    exit 1
+  fi
+fi
 
 workdir=$(mktemp -d "${TMPDIR:-/tmp}/ceph-caps-test.XXXXXX")
 mon_pid=
@@ -153,43 +171,145 @@ if ((mgr_ready == 0)); then
   exit 1
 fi
 
-# Seed a dashboard secret and a separate balancer option to verify denial.
-admin_ceph config-key set mgr/dashboard/RGW_API_SECRET_KEY dummy-test-secret >/dev/null 2>&1
+# Seed positive controls in BOTH the monitor config DB (module option path,
+# visible in `ceph config dump` and `ceph config get`) and the separate
+# `config-key` store, plus an unrelated balancer option.
+readonly dummy_mod_secret="dummy-module-option-secret"
+readonly dummy_ck_secret="dummy-config-key-secret"
+admin_ceph config set mgr mgr/dashboard/RGW_API_SECRET_KEY "$dummy_mod_secret" --force >/dev/null
+admin_ceph config-key set mgr/dashboard/RGW_API_SECRET_KEY "$dummy_ck_secret" >/dev/null 2>&1
 admin_ceph config set mgr mgr/balancer/begin_weekday 1 >/dev/null
+
+# Verify the admin controls actually expose both seeded values before testing denials.
+if ! admin_ceph config dump 2>/dev/null | grep -q "$dummy_mod_secret"; then
+  echo "FAIL: admin positive control 'config dump' did not contain seeded module option" >&2
+  exit 1
+fi
+if [[ $(admin_ceph config get mgr mgr/dashboard/RGW_API_SECRET_KEY) != "$dummy_mod_secret" ]]; then
+  echo "FAIL: admin positive control 'config get' did not return seeded module option" >&2
+  exit 1
+fi
+if [[ $(admin_ceph config-key get mgr/dashboard/RGW_API_SECRET_KEY 2>/dev/null) != "$dummy_ck_secret" ]]; then
+  echo "FAIL: admin positive control 'config-key get' did not return seeded config-key value" >&2
+  exit 1
+fi
 
 # Create client.maintenance with ONLY the manifest's mon cap.
 admin_ceph auth get-or-create client.maintenance mon "$mon_cap" \
   -o "$workdir/client.maintenance.keyring" >/dev/null
 
 maint_ceph() {
+  local t=${MAINT_TIMEOUT:-20}
   CEPH_ARGS="--name client.maintenance" \
-    timeout 20 "$ceph_bin/ceph" -c "$workdir/ceph.conf" --connect-timeout 10 "$@"
+    timeout "$t" "$ceph_bin/ceph" -c "$workdir/ceph.conf" --connect-timeout 10 "$@"
 }
 
 failures=0
 passed=0
+
+contains_dummy_secret() {
+  grep -qE "${dummy_mod_secret}|${dummy_ck_secret}" <<<"$1"
+}
 
 expect_allow() {
   local out rc=0
   out=$(maint_ceph "$@" 2>&1) || rc=$?
   if ((rc == 0)); then
     passed=$((passed + 1))
-    printf 'PASS [allow] %-52s\n' "$*"
+    printf 'PASS [allow]          %-50s\n' "$*"
   else
     failures=$((failures + 1))
-    printf 'FAIL [allow] %-52s rc=%s out=%s\n' "$*" "$rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
+    printf 'FAIL [allow]          %-50s rc=%s out=%s\n' "$*" "$rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
   fi
 }
 
-expect_deny() {
-  local out rc=0
+# Assert a real server-side CephX authorization rejection (EACCES / exit 13)
+# AND verify that client.admin succeeds on the same command as a positive control.
+expect_auth_deny() {
+  local admin_out admin_rc=0 out rc=0
+  admin_out=$(admin_ceph "$@" 2>&1) || admin_rc=$?
+  if ((admin_rc != 0)); then
+    failures=$((failures + 1))
+    printf 'FAIL [admin-control]  %-50s rc=%s out=%s\n' "$*" "$admin_rc" "$(tr '\n' ' ' <<<"$admin_out" | cut -c1-120)" >&2
+    return
+  fi
   out=$(maint_ceph "$@" 2>&1) || rc=$?
-  if ((rc != 0)) && ! grep -q 'dummy-test-secret' <<<"$out"; then
+  if ((rc == 13)) && grep -qiE 'EACCES|access denied' <<<"$out" && ! contains_dummy_secret "$out"; then
     passed=$((passed + 1))
-    printf 'PASS [deny ] %-52s rc=%s\n' "$*" "$rc"
+    printf 'PASS [auth-deny]      %-50s rc=%s (admin control ok)\n' "$*" "$rc"
   else
     failures=$((failures + 1))
-    printf 'FAIL [deny ] %-52s rc=%s out=%s\n' "$*" "$rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
+    printf 'FAIL [auth-deny]      %-50s expected EACCES(13), got rc=%s out=%s\n' "$*" "$rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
+  fi
+}
+
+# Assert EACCES (exit 13) on a mutating command, verify admin control succeeds,
+# then run a cleanup command via client.admin to restore fixture state.
+expect_auth_deny_mutating() {
+  local revert_cmd=$1
+  shift
+  expect_auth_deny "$@"
+  # shellcheck disable=SC2086
+  admin_ceph $revert_cmd >/dev/null 2>&1 || true
+}
+
+# Assert EACCES (exit 13) for an out-of-allowlist value where admin rejects on
+# schema validation (EINVAL / exit 22) rather than authorization.
+expect_auth_deny_bad_value() {
+  local admin_rc=0 out rc=0
+  admin_ceph "$@" >/dev/null 2>&1 || admin_rc=$?
+  out=$(maint_ceph "$@" 2>&1) || rc=$?
+  if ((admin_rc == 22 && rc == 13)) && grep -qiE 'EACCES|access denied' <<<"$out"; then
+    passed=$((passed + 1))
+    printf 'PASS [auth-deny-val]  %-50s maint rc=%s (admin EINVAL rc=%s)\n' "$*" "$rc" "$admin_rc"
+  else
+    failures=$((failures + 1))
+    printf 'FAIL [auth-deny-val]  %-50s expected maint EACCES(13)/admin EINVAL(22), got maint=%s admin=%s out=%s\n' "$*" "$rc" "$admin_rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
+  fi
+}
+
+# Malformed command rejected by argument parsing (EINVAL / exit 22) for both
+# admin and maintenance; explicitly distinct from an authorization denial.
+expect_malformed() {
+  local admin_rc=0 out rc=0
+  admin_ceph "$@" >/dev/null 2>&1 || admin_rc=$?
+  out=$(maint_ceph "$@" 2>&1) || rc=$?
+  if ((admin_rc == 22 && rc == 22)); then
+    passed=$((passed + 1))
+    printf 'PASS [malformed]      %-50s maint rc=%s, admin rc=%s (not auth)\n' "$*" "$rc" "$admin_rc"
+  else
+    failures=$((failures + 1))
+    printf 'FAIL [malformed]      %-50s expected EINVAL(22), got maint=%s admin=%s out=%s\n' "$*" "$rc" "$admin_rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
+  fi
+}
+
+# Mgr-dispatched commands: client.maintenance has zero mgr caps, so verify the
+# admin control succeeds on the live mgr and report whether maintenance receives
+# an explicit EACCES (13) or times out waiting for a mgr ticket (124).
+expect_mgr_blocked() {
+  local revert_cmd=$1
+  shift
+  local admin_out admin_rc=0 out rc=0
+  admin_out=$(admin_ceph "$@" 2>&1) || admin_rc=$?
+  if ((admin_rc != 0)); then
+    failures=$((failures + 1))
+    printf 'FAIL [mgr-control]    %-50s rc=%s out=%s\n' "$*" "$admin_rc" "$(tr '\n' ' ' <<<"$admin_out" | cut -c1-120)" >&2
+    return
+  fi
+  if [[ -n $revert_cmd ]]; then
+    # shellcheck disable=SC2086
+    admin_ceph $revert_cmd >/dev/null 2>&1 || true
+  fi
+  out=$(MAINT_TIMEOUT=8 maint_ceph "$@" 2>&1) || rc=$?
+  if ((rc == 13)) && grep -qiE 'EACCES|access denied' <<<"$out"; then
+    passed=$((passed + 1))
+    printf 'PASS [mgr-auth-deny]  %-50s rc=%s (admin control ok)\n' "$*" "$rc"
+  elif ((rc == 124)); then
+    passed=$((passed + 1))
+    printf 'PASS [mgr-timeout]    %-50s rc=%s (admin ok; no mgr cap -> no ticket)\n' "$*" "$rc"
+  else
+    failures=$((failures + 1))
+    printf 'FAIL [mgr-blocked]    %-50s expected EACCES(13) or timeout(124), got rc=%s out=%s\n' "$*" "$rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
   fi
 }
 
@@ -237,14 +357,24 @@ else
 fi
 wait_balancer_active true
 
-echo "--- Denied commands"
-denied_commands=(
-  "config set mgr mgr/balancer/active maybe"
-  "config set mgr mgr/balancer/mode crush-compat"
-  "config set mgr mgr/balancer/begin_weekday 3"
-  "config set mon mgr/balancer/active false"
-  "config set global mgr/balancer/active false"
-  "config rm mgr mgr/balancer/active"
+echo "--- Denied mon commands (real EACCES / exit 13 with admin positive controls)"
+expect_auth_deny_bad_value config set mgr mgr/balancer/active maybe
+expect_auth_deny_mutating "config set mgr mgr/balancer/mode upmap" config set mgr mgr/balancer/mode crush-compat
+expect_auth_deny_mutating "config set mgr mgr/balancer/begin_weekday 1" config set mgr mgr/balancer/begin_weekday 3
+expect_auth_deny_mutating "config rm mon mgr/balancer/active" config set mon mgr/balancer/active false
+expect_auth_deny_mutating "config rm global mgr/balancer/active" config set global mgr/balancer/active false
+expect_auth_deny_mutating "config set mgr mgr/balancer/active true" config rm mgr mgr/balancer/active
+
+# Raise OSDMAP_FLAGS briefly via client.admin so `health mute` has a real active
+# health alert for the admin positive control.
+admin_ceph osd set noout >/dev/null 2>&1
+expect_auth_deny_mutating "health unmute OSDMAP_FLAGS" health mute OSDMAP_FLAGS
+admin_ceph osd unset noout >/dev/null 2>&1
+
+expect_auth_deny_mutating "osd unset pause" osd set pause
+expect_auth_deny_mutating "mgr module disable prometheus" mgr module enable prometheus
+
+readonly_denied_commands=(
   "config get mgr mgr/balancer/begin_weekday"
   "config get mgr mgr/dashboard/RGW_API_SECRET_KEY"
   "config dump"
@@ -257,25 +387,26 @@ denied_commands=(
   "report"
   "df"
   "health"
-  "health mute OSD_DOWN"
-  "osd set pause"
-  "osd set noout extra"
   "osd pool ls"
-  "pg stat"
-  "balancer status"
-  "balancer off"
-  "mgr dump"
-  "mgr module disable balancer"
-  "tell mon.a config get keyring"
+  "mgr stat"
+  "mgr metadata"
   "log last 5"
   "fsid"
   "versions"
 )
 
-for cmd in "${denied_commands[@]}"; do
+for cmd in "${readonly_denied_commands[@]}"; do
   # shellcheck disable=SC2086
-  expect_deny $cmd
+  expect_auth_deny $cmd
 done
+
+echo "--- Malformed command rejection (EINVAL / exit 22, distinct from auth)"
+expect_malformed osd set noout extra
+
+echo "--- Mgr-dispatched commands (admin succeeds; client.maintenance has zero mgr caps)"
+expect_mgr_blocked "" pg stat
+expect_mgr_blocked "" balancer status
+expect_mgr_blocked "balancer on" balancer off
 
 echo "--- Final allowed command (fails the single test mgr)"
 expect_allow mgr fail

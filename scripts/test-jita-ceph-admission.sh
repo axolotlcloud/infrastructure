@@ -32,53 +32,74 @@ if [[ -r /etc/ssl/certs/ca-certificates.crt ]]; then
   curl_ca_args=(--cacert /etc/ssl/certs/ca-certificates.crt)
 fi
 
-find_apiserver() {
+download_and_verify_apiserver() {
+  local url=$1 expected_sha256=$2 dest=$3
+  local dest_dir tmp
+  dest_dir=$(dirname "$dest")
+  mkdir -p "$dest_dir" || return 1
+  tmp=$(mktemp "${dest_dir}/.kube-apiserver.XXXXXX") || return 1
+
+  if ! curl "${curl_ca_args[@]}" -fsSL -o "$tmp" "$url"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! printf '%s  %s\n' "$expected_sha256" "$tmp" | sha256sum -c - >/dev/null 2>&1; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! chmod 0755 "$tmp" || ! mv "$tmp" "$dest"; then
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+apiserver_bin=""
+resolve_apiserver() {
   if [[ -n ${KUBE_APISERVER:-} ]]; then
-    echo "$KUBE_APISERVER"
-    return
+    apiserver_bin=$KUBE_APISERVER
+    return 0
   fi
   local cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/axolotlcloud/k8s-${k8s_version}"
   local bin="$cache_dir/kube-apiserver"
-  if [[ -x $bin ]] && echo "${apiserver_sha256}  ${bin}" | sha256sum -c - >/dev/null 2>&1; then
-    echo "$bin"
-    return
+  if [[ -x $bin ]] && printf '%s  %s\n' "$apiserver_sha256" "$bin" | sha256sum -c - >/dev/null 2>&1; then
+    apiserver_bin=$bin
+    return 0
   fi
-  mkdir -p "$cache_dir"
-  local tmp="${bin}.tmp.$$"
   echo "Downloading Kubernetes ${k8s_version} kube-apiserver to ${bin}..." >&2
-  curl "${curl_ca_args[@]}" -fsSL -o "$tmp" "$apiserver_url"
-  echo "${apiserver_sha256}  ${tmp}" | sha256sum -c - >/dev/null
-  chmod 0755 "$tmp"
-  mv "$tmp" "$bin"
-  echo "$bin"
+  if ! download_and_verify_apiserver "$apiserver_url" "$apiserver_sha256" "$bin"; then
+    echo "error: failed to download or verify Kubernetes ${k8s_version} kube-apiserver" >&2
+    return 1
+  fi
+  apiserver_bin=$bin
 }
 
-find_etcd() {
+etcd_bin=""
+resolve_etcd() {
   if [[ -n ${ETCD_BIN:-} ]]; then
-    echo "$ETCD_BIN"
-    return
+    etcd_bin=$ETCD_BIN
+    return 0
   fi
   if command -v etcd >/dev/null 2>&1; then
-    command -v etcd
-    return
+    etcd_bin=$(command -v etcd)
+    return 0
   fi
   local candidate
   for candidate in "$HOME/.local/share/kubebuilder-envtest/k8s"/*/etcd; do
     if [[ -x $candidate ]]; then
-      echo "$candidate"
-      return
+      etcd_bin=$candidate
+      return 0
     fi
   done
   echo "error: etcd not found; set ETCD_BIN or install etcd / setup-envtest" >&2
-  exit 1
+  return 1
 }
 
 free_port() {
   python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
 }
 
-apiserver_bin=$(find_apiserver)
-etcd_bin=$(find_etcd)
+resolve_apiserver || exit 1
+resolve_etcd || exit 1
 
 version_out=$("$apiserver_bin" --version)
 if [[ $version_out != *"$k8s_version"* ]]; then
@@ -101,8 +122,59 @@ fail() {
   printf 'FAIL %s\n' "$*" >&2
 }
 
-# Static regression checks on deploy ordering and protected-namespace selectors.
-echo "--- Static manifest checks (sync waves and catalog selectors)"
+workdir=$(mktemp -d "${TMPDIR:-/tmp}/jita-admission-test.XXXXXX")
+etcd_pid=
+apiserver_pid=
+
+cleanup() {
+  local rc=$?
+  for pid in ${apiserver_pid:+"$apiserver_pid"} ${etcd_pid:+"$etcd_pid"}; do
+    if kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
+  for pid in ${apiserver_pid:+"$apiserver_pid"} ${etcd_pid:+"$etcd_pid"}; do
+    wait "$pid" 2>/dev/null || true
+  done
+  rm -rf "$workdir"
+  exit "$rc"
+}
+trap cleanup EXIT
+
+echo "--- Downloader fail-closed checksum regression"
+bad_dir="$workdir/bad-download"
+mkdir -p "$bad_dir/src" "$bad_dir/dst"
+bad_src="$bad_dir/src/fake-apiserver"
+bad_sentinel="$bad_dir/executed"
+bad_dest="$bad_dir/dst/kube-apiserver"
+cat >"$bad_src" <<EOF
+#!/usr/bin/env bash
+touch "$bad_sentinel"
+echo "Kubernetes v1.33.2"
+EOF
+chmod 0755 "$bad_src"
+
+dl_rc=0
+# Run inside command substitution too, verifying fail-closed behavior even when
+# Bash clears errexit inside \$(...).
+_=$(download_and_verify_apiserver "file://${bad_src}" "$apiserver_sha256" "$bad_dest") || dl_rc=$?
+leftover_tmp=$(find "$bad_dir/dst" -maxdepth 1 -name '.kube-apiserver.*' | wc -l)
+if ((dl_rc != 0)) && [[ ! -e $bad_dest && ! -e $bad_sentinel ]] && ((leftover_tmp == 0)); then
+  pass "downloader rejects checksum mismatch without installing, executing, or leaking temp files"
+else
+  fail "downloader checksum regression failed: rc=$dl_rc dest_exists=$(test -e "$bad_dest" && echo yes || echo no) sentinel=$(test -e "$bad_sentinel" && echo yes || echo no) leftover_tmp=$leftover_tmp"
+fi
+
+echo "--- Static manifest checks (sync waves, catalog selectors, and pod hardening)"
+ceph_maint_manifest="$repo_root/kubernetes/projects/core/rook-ceph/ceph-maintenance.yaml"
+fs_group=$(yq_cmd eval 'select(.kind == "StatefulSet") | .spec.template.spec.securityContext.fsGroup' "$ceph_maint_manifest")
+sec_mode=$(yq_cmd eval 'select(.kind == "StatefulSet") | .spec.template.spec.volumes[] | select(.name == "ceph-maintenance-secret") | .secret.defaultMode' "$ceph_maint_manifest")
+cfg_medium=$(yq_cmd eval 'select(.kind == "StatefulSet") | .spec.template.spec.volumes[] | select(.name == "ceph-config") | .emptyDir.medium' "$ceph_maint_manifest")
+if [[ $fs_group == "2016" && ($sec_mode == "0440" || $sec_mode == "288") && $cfg_medium == "Memory" ]]; then
+  pass "ceph-maintenance-0 uses fsGroup 2016, 0440 Secret mode, and Memory emptyDir"
+else
+  fail "ceph-maintenance-0 hardening mismatch: fsGroup=$fs_group defaultMode=$sec_mode ceph-config.medium=$cfg_medium"
+fi
 vap_wave=$(yq_cmd eval 'select(.kind == "ValidatingAdmissionPolicy") | .metadata.annotations."argocd.argoproj.io/sync-wave"' "$jita_dir/ceph-toolbox.validatingadmissionpolicy.yaml")
 vapb_wave=$(yq_cmd eval 'select(.kind == "ValidatingAdmissionPolicyBinding") | .metadata.annotations."argocd.argoproj.io/sync-wave"' "$jita_dir/ceph-toolbox.validatingadmissionpolicy.yaml")
 role_wave=$(yq_cmd eval '.metadata.annotations."argocd.argoproj.io/sync-wave"' "$jita_dir/ceph-toolbox.clusterrole.yaml")
@@ -122,25 +194,6 @@ for grant in ceph-toolbox pod-evict cnpg-primary-delete; do
     fail "catalog grant $grant missing jita.axolotl.cloud/protected DoesNotExist selector"
   fi
 done
-
-workdir=$(mktemp -d "${TMPDIR:-/tmp}/jita-admission-test.XXXXXX")
-etcd_pid=
-apiserver_pid=
-
-cleanup() {
-  local rc=$?
-  for pid in ${apiserver_pid:+"$apiserver_pid"} ${etcd_pid:+"$etcd_pid"}; do
-    if kill -0 "$pid" 2>/dev/null; then
-      kill "$pid" 2>/dev/null || true
-    fi
-  done
-  for pid in ${apiserver_pid:+"$apiserver_pid"} ${etcd_pid:+"$etcd_pid"}; do
-    wait "$pid" 2>/dev/null || true
-  done
-  rm -rf "$workdir"
-  exit "$rc"
-}
-trap cleanup EXIT
 
 etcd_client_port=$(free_port)
 etcd_peer_port=$(free_port)
@@ -173,6 +226,7 @@ EOF
 
 "$apiserver_bin" \
   --etcd-servers="http://127.0.0.1:${etcd_client_port}" \
+  --advertise-address=127.0.0.1 \
   --bind-address=127.0.0.1 \
   --secure-port="$api_port" \
   --cert-dir="$workdir/certs" \
@@ -539,6 +593,46 @@ if [[ $code == "201" ]]; then
   pass "pod-evict succeeds when PDB permits disruption (201)"
 else
   fail "pod-evict permitted PDB expected 201, got HTTP $code"
+fi
+
+# Eviction via the exact runbook kubectl create --raw -f - invocation (policy/v1 Eviction JSON).
+cat >"$workdir/devbox-kubeconfig" <<EOF
+apiVersion: v1
+kind: Config
+clusters:
+- name: envtest
+  cluster:
+    server: ${api_url}
+    insecure-skip-tls-verify: true
+users:
+- name: devbox
+  user:
+    token: ${devbox_token}
+contexts:
+- name: devbox
+  context:
+    cluster: envtest
+    user: devbox
+current-context: devbox
+EOF
+k -n loki run loki-raw-evict-0 --image=busybox --restart=Never >/dev/null
+raw_evict_out=$(
+  kubectl --kubeconfig="$workdir/devbox-kubeconfig" \
+    create --raw "/api/v1/namespaces/loki/pods/loki-raw-evict-0/eviction" -f - <<'EOF' 2>&1
+{
+  "apiVersion": "policy/v1",
+  "kind": "Eviction",
+  "metadata": {
+    "name": "loki-raw-evict-0",
+    "namespace": "loki"
+  }
+}
+EOF
+) && raw_evict_rc=0 || raw_evict_rc=$?
+if ((raw_evict_rc == 0)) && grep -q '"status":"Success"' <<<"$raw_evict_out"; then
+  pass "pod-evict succeeds via kubectl create --raw -f - with policy/v1 Eviction JSON"
+else
+  fail "pod-evict kubectl create --raw failed (rc=$raw_evict_rc): $raw_evict_out"
 fi
 
 # Eviction in unbound namespace must be denied (403).

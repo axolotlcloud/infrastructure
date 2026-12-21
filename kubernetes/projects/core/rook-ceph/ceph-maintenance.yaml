@@ -52,6 +52,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 2016
         runAsGroup: 2016
+        fsGroup: 2016
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -68,10 +69,18 @@ spec:
         - -c
         - |
           CEPH_CONFIG="/etc/ceph/ceph.conf"
-          MON_CONFIG="/etc/rook/mon-endpoints"
+          MON_DIR="/etc/rook"
+          MON_CONFIG="${MON_DIR}/mon-endpoints"
+          SECRET_DIR="/var/lib/rook-ceph-client"
+          SECRET_FILE="${SECRET_DIR}/secret.keyring"
           KEYRING_FILE="/etc/ceph/keyring"
 
           trap 'exit 0' TERM INT
+
+          projection_target() {
+            local dir=$1 file=$2
+            readlink "${dir}/..data" 2>/dev/null || readlink -f "${file}"
+          }
 
           write_endpoints() {
             endpoints=$(cat "${MON_CONFIG}")
@@ -86,28 +95,45 @@ spec:
             mv "${CEPH_CONFIG}.tmp" "${CEPH_CONFIG}"
           }
 
-          umask 077
-          ceph_secret=$(cat /var/lib/rook-ceph-client/secret.keyring)
-          cat <<EOF > "${KEYRING_FILE}"
+          write_keyring() {
+            (
+              umask 077
+              ceph_secret=$(cat "${SECRET_FILE}")
+              cat <<EOF > "${KEYRING_FILE}.tmp"
           [client.maintenance]
           key = ${ceph_secret}
           EOF
-          umask 022
+              mv "${KEYRING_FILE}.tmp" "${KEYRING_FILE}"
+            )
+          }
 
+          write_keyring
           write_endpoints
 
-          real_path=$(realpath "${MON_CONFIG}")
-          initial_time=$(stat -c %Z "${real_path}")
+          mon_target=$(projection_target "${MON_DIR}" "${MON_CONFIG}")
+          key_target=$(projection_target "${SECRET_DIR}" "${SECRET_FILE}")
           while true; do
-            real_path=$(realpath "${MON_CONFIG}")
-            latest_time=$(stat -c %Z "${real_path}")
-            if [[ "${latest_time}" != "${initial_time}" ]]; then
+            latest_mon=$(projection_target "${MON_DIR}" "${MON_CONFIG}")
+            if [[ "${latest_mon}" != "${mon_target}" ]]; then
               write_endpoints
-              initial_time=${latest_time}
+              mon_target=${latest_mon}
+            fi
+            latest_key=$(projection_target "${SECRET_DIR}" "${SECRET_FILE}")
+            if [[ "${latest_key}" != "${key_target}" ]]; then
+              write_keyring
+              key_target=${latest_key}
             fi
             sleep 10 &
             wait $!
           done
+        readinessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -c
+            - test -s /etc/ceph/ceph.conf && test -s /etc/ceph/keyring
+          initialDelaySeconds: 2
+          periodSeconds: 10
         resources:
           requests:
             cpu: 50m
@@ -133,9 +159,13 @@ spec:
           readOnly: true
       volumes:
       - name: ceph-config
-        emptyDir: {}
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Mi
       - name: tmp
-        emptyDir: {}
+        emptyDir:
+          medium: Memory
+          sizeLimit: 16Mi
       - name: mon-endpoint-volume
         configMap:
           name: rook-ceph-mon-endpoints
@@ -146,7 +176,8 @@ spec:
       - name: ceph-maintenance-secret
         secret:
           secretName: rook-ceph-client-maintenance
-          defaultMode: 0400
+          defaultMode: 0440
           items:
           - key: maintenance
             path: secret.keyring
+            mode: 0440
