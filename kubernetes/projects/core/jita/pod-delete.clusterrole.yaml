@@ -1,0 +1,16 @@
+# Namespaced grant role for restarting pods by deleting them. Bound by the
+# pod-delete grant only in the sensitive namespaces node maintenance restarts
+# pods in, where pod-operator doesn't reach.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: jita-pod-delete
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - delete

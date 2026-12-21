@@ -1,0 +1,25 @@
+# Namespaced grant role for running maintenance ceph commands in
+# deploy/rook-ceph-tools. Bound only in rook-ceph by the ceph-toolbox grant, and
+# paired with the jita-ceph-toolbox ValidatingAdmissionPolicy, which limits exec
+# to the toolbox pod and a fixed list of commands.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: jita-ceph-toolbox
+  labels:
+    app.kubernetes.io/part-of: jita
+rules:
+# kubectl connects over WebSockets, authorized as get, or SPDY, as create.
+- apiGroups:
+  - ""
+  resources:
+  - pods/exec
+  verbs:
+  - get
+  - create
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get

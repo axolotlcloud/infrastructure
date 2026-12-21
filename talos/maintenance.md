@@ -187,24 +187,33 @@ ______________________________________________________________________
 
 Check `jita grants` before starting to confirm catalog availability. All grants below are defined in `kubernetes/projects/core/jita/accesscatalog.clusterpolicy.yaml`.
 
-| Grant                  | Provider               | Target                           | Default / Max | Approver tier     | Purpose                                                                                       |
-| ---------------------- | ---------------------- | -------------------------------- | ------------- | ----------------- | --------------------------------------------------------------------------------------------- |
-| `pod-exec`             | `kubernetes`           | Namespace (`rook-ceph`)          | `30m` / `2h`  | `approvers`       | Run `ceph` commands in `deploy/rook-ceph-tools`                                               |
-| `pod-operator`         | `kubernetes`           | Namespace (everyday)             | `30m` / `4h`  | `approvers`       | Delete CNPG `postgres-1` pods before drain; restart black-holed pods                          |
-| `cnpg-backup`          | `kubernetes`           | Namespace (everyday)             | `15m` / `1h`  | `approvers`       | Create manual CNPG `Backup` objects                                                           |
-| `devbox-migrate`       | `kubernetes`           | Namespace (`devbox` only)        | `15m` / `1h`  | `approvers`       | Create `VirtualMachineInstanceMigration` for `vmi/devbox` only                                |
-| `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`) | `1h` / `4h`   | `admin-approvers` | Restart pods in `sensitive` namespaces (e.g., `argocd`)                                       |
-| `node-maintainer`      | `kubernetes`           | None                             | `30m` / `2h`  | `admin-approvers` | `kubectl cordon`, `kubectl drain`, and `kubectl uncordon` (uses `pods/eviction`, honors PDBs) |
-| `talos-cluster-reader` | `talos` (`cert`)       | None                             | `15m` / `30m` | `approvers`       | `os:reader` diagnostics (`version`, `services`, `etcd status/members`, `dmesg`)               |
-| `talos-etcd-snapshot`  | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Controller-managed single-node `EtcdSnapshot`                                                 |
-| `talos-reboot`         | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `1h`  | `admin-approvers` | Controller-managed single-node `Reboot` (`default` or `powercycle`)                           |
-| `talos-upgrade-os`     | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed single-node `UpgradeOS` (pinned Secure Boot schematic, `maxMinorStep: 1`)  |
-| `talos-upgrade-k8s`    | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed `UpgradeK8s`: control plane, kubelets, then bootstrap manifests (CoreDNS)  |
-| `talos-rollback`       | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `1h`  | `admin-approvers` | Controller-managed single-node `Rollback` to the Talos version before an `UpgradeOS`          |
-| `talos-clear-fence`    | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Human-approved `ClearFence` to release a held dispatch fence                                  |
-| `talos-break-glass`    | `talos` (`cert`)       | None                             | `10m` / `15m` | `admin-approvers` | Incident-only `os:admin` certificate (section 2.9)                                            |
+| Grant                  | Provider               | Target                                     | Default / Max | Approver tier     | Purpose                                                                                       |
+| ---------------------- | ---------------------- | ------------------------------------------ | ------------- | ----------------- | --------------------------------------------------------------------------------------------- |
+| `ceph-toolbox`         | `kubernetes`           | Namespace (`rook-ceph` only)               | `10m` / `30m` | `approvers`       | Run the allowlisted `ceph` and `curl` commands below in `deploy/rook-ceph-tools`              |
+| `pod-operator`         | `kubernetes`           | Namespace (everyday)                       | `30m` / `4h`  | `approvers`       | Delete CNPG `postgres-1` pods before drain; restart black-holed pods                          |
+| `pod-delete`           | `kubernetes`           | Namespace (`grafana`, `loki`, `rook-ceph`) | `15m` / `1h`  | `approvers`       | Delete pods in those `sensitive` namespaces: CNPG primary, black-holed, CSI, and Loki pods    |
+| `cnpg-backup`          | `kubernetes`           | Namespace (everyday)                       | `15m` / `1h`  | `approvers`       | Create manual CNPG `Backup` objects                                                           |
+| `devbox-migrate`       | `kubernetes`           | Namespace (`devbox` only)                  | `15m` / `1h`  | `approvers`       | Create `VirtualMachineInstanceMigration` for `vmi/devbox` only                                |
+| `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`)           | `1h` / `4h`   | `admin-approvers` | Restart pods in `sensitive` namespaces (e.g., `argocd`)                                       |
+| `node-maintainer`      | `kubernetes`           | None                                       | `30m` / `2h`  | `admin-approvers` | `kubectl cordon`, `kubectl drain`, and `kubectl uncordon` (uses `pods/eviction`, honors PDBs) |
+| `talos-cluster-reader` | `talos` (`cert`)       | None                                       | `15m` / `30m` | `approvers`       | `os:reader` diagnostics (`version`, `services`, `etcd status/members`, `dmesg`)               |
+| `talos-etcd-snapshot`  | `talos` (`controller`) | `<tu>@<uid>`                               | `15m` / `30m` | `admin-approvers` | Controller-managed single-node `EtcdSnapshot`                                                 |
+| `talos-reboot`         | `talos` (`controller`) | `<tu>@<uid>`                               | `15m` / `1h`  | `admin-approvers` | Controller-managed single-node `Reboot` (`default` or `powercycle`)                           |
+| `talos-upgrade-os`     | `talos` (`controller`) | `<tu>@<uid>`                               | `30m` / `2h`  | `admin-approvers` | Controller-managed single-node `UpgradeOS` (pinned Secure Boot schematic, `maxMinorStep: 1`)  |
+| `talos-upgrade-k8s`    | `talos` (`controller`) | `<tu>@<uid>`                               | `30m` / `2h`  | `admin-approvers` | Controller-managed `UpgradeK8s`: control plane, kubelets, then bootstrap manifests (CoreDNS)  |
+| `talos-rollback`       | `talos` (`controller`) | `<tu>@<uid>`                               | `30m` / `1h`  | `admin-approvers` | Controller-managed single-node `Rollback` to the Talos version before an `UpgradeOS`          |
+| `talos-clear-fence`    | `talos` (`controller`) | `<tu>@<uid>`                               | `15m` / `30m` | `admin-approvers` | Human-approved `ClearFence` to release a held dispatch fence                                  |
+| `talos-break-glass`    | `talos` (`cert`)       | None                                       | `10m` / `15m` | `admin-approvers` | Incident-only `os:admin` certificate (section 2.9)                                            |
 
 `admin-approvers` requires a fresh Entra ID sign-in (`auth_time` within 5 minutes).
+
+`rook-ceph`, `loki`, `grafana`, and `argocd` are labeled `jita.axolotl.cloud/sensitive`, so `pod-exec` and `pod-operator` can't target them. The `jita-ceph-toolbox` `ValidatingAdmissionPolicy` limits `devbox`'s exec in `rook-ceph` to the `rook-ceph-tools` pod, without stdin or a TTY, and to exactly these commands (unless `devbox` also holds `namespace-admin` or `cluster-admin` there):
+
+- `ceph status`, `ceph health detail`, `ceph pg stat`, and `ceph balancer status`
+- `ceph balancer off`, `ceph balancer on`, `ceph osd set noout`, `ceph osd unset noout`, and `ceph mgr fail`
+- `curl -sS -o /dev/null -w '%{http_code}' <url>`, where `<url>` is `https://s3.axolotl.cloud/` or `http://<pod-ip>:8080/` for a pod IP in `10.244.0.0/16`
+
+Pass each command to `kubectl exec` as separate arguments after `--`, as in the examples below. A shell in the pod (`bash -c`), pipes inside the pod, and any other command are denied.
 
 ### Tier 2 `TalosUpgrade` request pattern
 
@@ -330,13 +339,13 @@ Wait for the `VirtualMachineInstanceMigration` to reach `Succeeded`, and verify 
 
 Turn off the Ceph balancer and set `noout`. Leaving the balancer on during a node reboot caused ~300 GiB of reshuffling in prior maintenance, and Rook's per-host `noout` expires after `osdMaintenanceTimeout: 30` minutes.
 
-- **Grant:** `pod-exec`
+- **Grant:** `ceph-toolbox`
 - **Target:** `rook-ceph`
-- **Duration:** `15m`
+- **Duration:** `10m`
 - **Reason:** `"Disable Ceph balancer and set noout before rebooting <NODE>"`
 
 ```sh
-jita run pod-exec rook-ceph 15m \
+jita run ceph-toolbox rook-ceph 10m \
   "Disable Ceph balancer and set noout before rebooting ${NODE}" -- \
   bash -euo pipefail -c '
     kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
@@ -347,7 +356,7 @@ jita run pod-exec rook-ceph 15m \
 
 #### Step 3: Cordon, delete CNPG primaries on `NODE`, and drain
 
-All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run single-instance primaries with a `PodDisruptionBudget` (`minAvailable: 1`, `ALLOWED DISRUPTIONS: 0`) that blocks `kubectl drain`. None of those namespaces are `protected` or `sensitive`, so `pod-operator` covers them.
+All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run single-instance primaries with a `PodDisruptionBudget` (`minAvailable: 1`, `ALLOWED DISRUPTIONS: 0`) that blocks `kubectl drain`. `grafana` is labeled `sensitive`, so use `pod-delete` there; `pod-operator` covers the other five.
 
 1. Request `node-maintainer` and cordon `NODE`:
    - **Grant:** `node-maintainer`
@@ -361,8 +370,8 @@ All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`,
    ```sh
    kubectl get pods -A -l cnpg.io/instanceRole=primary --field-selector "spec.nodeName=${NODE}" -o custom-columns='NS:.metadata.namespace,POD:.metadata.name' --no-headers
    ```
-   For each namespace returned, delete its `postgres-1` pod with `pod-operator` and wait for the replacement pod to reschedule on another node and reach `Cluster in healthy state`:
-   - **Grant:** `pod-operator`
+   For each namespace returned, delete its `postgres-1` pod with `pod-operator` (`pod-delete` in `grafana`) and wait for the replacement pod to reschedule on another node and reach `Cluster in healthy state`:
+   - **Grant:** `pod-operator` (`pod-delete` in `grafana`)
    - **Target:** `<cnpg-namespace>`
    - **Duration:** `15m`
    - **Reason:** `"Delete single-instance CNPG primary on <NODE> before drain"`
@@ -422,19 +431,19 @@ Wait until `TalosUpgrade` reaches `Succeeded` (the controller verifies a new boo
    ```
 2. Run the between-node checks in Section 3 (ambient mesh, BGP, CSI/Loki, 3-replica workloads, CNPG, Argo CD, and `etcd`).
 3. Unset Ceph `noout`, wait for 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs, run `ceph mgr fail` if RGW pods restarted on `NODE`, and re-enable the Ceph balancer (skip `ceph balancer on` only if another node is immediately next in a rolling pass):
-   - **Grant:** `pod-exec`
+   - **Grant:** `ceph-toolbox`
    - **Target:** `rook-ceph`
-   - **Duration:** `15m`
-   - **Reason:** `"Unset Ceph noout and re-enable balancer after <NODE> reboot"`
+   - **Duration:** `10m`
+   - **Reason:** `"Unset Ceph noout after <NODE> reboot"`
    ```sh
-   jita run pod-exec rook-ceph 15m \
-     "Unset Ceph noout and re-enable balancer after ${NODE} reboot" -- \
+   jita run ceph-toolbox rook-ceph 10m \
+     "Unset Ceph noout after ${NODE} reboot" -- \
      bash -euo pipefail -c '
        kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd unset noout
        kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
      '
    ```
-   Once Prometheus confirms `sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`, and `kubectl -n rook-ceph get pdb` shows no `rook-ceph-osd-host-*` PDBs, run `ceph balancer on` (and `ceph mgr fail` if active mgr logs report stale RGW IPs).
+   Once Prometheus confirms `sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`, and `kubectl -n rook-ceph get pdb` shows no `rook-ceph-osd-host-*` PDBs, run `ceph balancer on` (and `ceph mgr fail` if active mgr logs report stale RGW IPs) with a second `ceph-toolbox` request (`10m`, `"Re-enable Ceph balancer after <NODE> reboot"`).
 
 ______________________________________________________________________
 
@@ -451,12 +460,12 @@ Rules for rolling Talos OS upgrades:
 
 1. Complete Section 1 preflight checks.
 2. Take a fresh `EtcdSnapshot` (Section 2.2).
-3. Run Ceph prep once (`pod-exec` in `rook-ceph`, `15m`, `"Disable Ceph balancer and set noout before rolling Talos OS upgrade"`): `ceph balancer off` and `ceph osd set noout`.
+3. Run Ceph prep once (`ceph-toolbox` in `rook-ceph`, `10m`, `"Disable Ceph balancer and set noout before rolling Talos OS upgrade"`): `ceph balancer off` and `ceph osd set noout`.
 
 #### Repeat for each node `NODE`
 
 1. If `vmi/devbox` is on `NODE`, live-migrate it off `NODE` first using `devbox-migrate` (Section 2.3, Step 1).
-2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` with `node-maintainer` (`30m`, `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`), delete any CNPG `postgres-1` pods on `NODE` with `pod-operator` (`15m` per affected namespace), drain `NODE` without `--disable-eviction`, and release `node-maintainer`.
+2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` with `node-maintainer` (`30m`, `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`), delete any CNPG `postgres-1` pods on `NODE` with `pod-operator` (`pod-delete` in `grafana`, `15m` per affected namespace), drain `NODE` without `--disable-eviction`, and release `node-maintainer`.
    - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining avoids hanging on single-instance CNPG PDBs.
 3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, and etcd quorum):
    - **Grant:** `talos-upgrade-os`
@@ -496,12 +505,12 @@ Rules for rolling Talos OS upgrades:
    jita run node-maintainer 15m "Uncordon ${NODE} after Talos upgrade to ${TARGET_TAG}" -- \
      kubectl uncordon "${NODE}"
    ```
-5. Unset Ceph `noout` (`pod-exec` in `rook-ceph`, `15m`, `"Unset Ceph noout after <NODE> Talos upgrade"`), run `ceph mgr fail` if RGW pods restarted on `NODE`, and complete every between-node gate in Section 3 (including 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs).
-6. If another node remains, re-set `ceph osd set noout` (`pod-exec` in `rook-ceph`, `15m`, `"Set Ceph noout before upgrading next node"`) and continue to the next node.
+5. Unset Ceph `noout` (`ceph-toolbox` in `rook-ceph`, `10m`, `"Unset Ceph noout after <NODE> Talos upgrade"`), run `ceph mgr fail` if RGW pods restarted on `NODE`, and complete every between-node gate in Section 3 (including 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs).
+6. If another node remains, re-set `ceph osd set noout` (`ceph-toolbox` in `rook-ceph`, `10m`, `"Set Ceph noout before upgrading next node"`) and continue to the next node.
 
 #### After the final node
 
-- Request `pod-exec` in `rook-ceph` (`15m`, `"Re-enable Ceph balancer and confirm final health after Talos OS upgrade"`), confirm `noout` is unset, run `ceph balancer on`, and confirm `ceph status` shows `HEALTH_OK`.
+- Request `ceph-toolbox` in `rook-ceph` (`10m`, `"Re-enable Ceph balancer and confirm final health after Talos OS upgrade"`), confirm `noout` is unset, run `ceph balancer on`, and confirm `ceph status` shows `HEALTH_OK`.
 - Verify all three nodes show `<TARGET_TAG>` in `kubectl get nodes -o wide`, all Argo CD apps are `Synced`/`Healthy`, and `curl --cacert /etc/ssl/certs/ca-certificates.crt https://axolotl.cloud` returns `200`.
 
 ______________________________________________________________________
@@ -734,17 +743,17 @@ Every gate below must pass after uncordoning a node before starting the next nod
 3. **Ambient mesh enrollment:**
    - `kubectl -n istio-system logs <istio-cni-node-on-rebooted-node>` has zero pods with `does not appear to have any assigned IPs` and no later `name=<pod>` enrollment line.
    - `kubectl -n istio-system logs <ztunnel> --since=3m` across all three nodes has zero `:15008` `Connection refused` errors to live pod IPs.
-   - If any pods are black-holed, delete them in this order (never remove any namespace from the ambient mesh): OSDs (wait for `9` up) -> active `rook-ceph-mgr` -> `rook-ceph-mon` pods one at a time (wait for quorum `a,b,c` between each) -> RGWs -> remaining pods -> `ceph mgr fail`. Use `pod-operator` for everyday namespaces (`rook-ceph`, `loki`, apps) and `namespace-admin` for `sensitive` namespaces (e.g., `argocd` for `argocd-redis-ha-server-*`).
+   - If any pods are black-holed, delete them in this order (never remove any namespace from the ambient mesh): OSDs (wait for `9` up) -> active `rook-ceph-mgr` -> `rook-ceph-mon` pods one at a time (wait for quorum `a,b,c` between each) -> RGWs -> remaining pods -> `ceph mgr fail`. Use `pod-delete` in `rook-ceph`, `loki`, and `grafana`, `pod-operator` in everyday namespaces (apps), `namespace-admin` in other `sensitive` namespaces (e.g., `argocd` for `argocd-redis-ha-server-*`), and `ceph-toolbox` for `ceph mgr fail`.
 4. **CSI and Loki knock-on checks:**
-   - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `csi-cephfsplugin` pod with `pod-operator` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
-   - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `pod-operator` in `loki`.)
+   - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `csi-cephfsplugin` pod with `pod-delete` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
+   - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `pod-delete` in `loki`.)
 5. **Cilium BGP:** `kubectl get ciliumbgpnodeconfigs` shows `peeringState: established` and `5` advertised routes on all three nodes; Prometheus `cilium_bgp_control_plane_session_state == 1` across three series.
 6. **Workloads and hard anti-affinity convergence:** Zero `Pending` pods cluster-wide. All three-replica hard anti-affinity workloads (`argocd-redis-ha-server`, `argocd-redis-ha-haproxy`, `loki-backend`, `loki-write`, `loki-read`, `rook-ceph-rgw-axolotl-object-store-a`, `rook-ceph-rgw-axolotl-private-object-store-a`, and `coredns-internal`) are back to `3/3` `Ready`. Core control planes (`istiod`, `axolotl`, `axolotl-internal`, `kyverno-admission-controller`, `jita-controller`, `jita-web`) and single-replica `jita-talos-provider` are all `Ready`.
 7. **CNPG and Argo CD:** All six CNPG clusters show `1/1`, `Cluster in healthy state`, and `ContinuousArchiving=True`. All Argo CD `applications.argoproj.io` are `Synced` and `Healthy`.
 8. **Ceph full recovery (after unsetting `noout`):**
    - `ceph status` and Prometheus show `HEALTH_OK` (`ceph_health_status == 0`), `9/9` OSDs up and in, `3/3` mons in quorum, and **100% of PGs `active+clean`** (`sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`).
    - `kubectl -n rook-ceph get pdb` shows **zero `rook-ceph-osd-host-*` PDBs**. `HEALTH_OK` alone is not enough to proceed.
-   - If RGW pods restarted on the rebooted node, check active `rook-ceph-mgr` logs for `RGW REST API cannot be reached`; run `ceph mgr fail` in `rook-ceph-tools` and verify in-mesh HTTP `200` to RGW pod IPs on `:8080` and `https://s3.axolotl.cloud` from `rook-ceph-tools`.
+   - If RGW pods restarted on the rebooted node, check active `rook-ceph-mgr` logs for `RGW REST API cannot be reached`; run `ceph mgr fail` in `rook-ceph-tools` and verify in-mesh HTTP `200` to RGW pod IPs on `:8080` and `https://s3.axolotl.cloud` from `rook-ceph-tools` with `ceph-toolbox` (`kubectl -n rook-ceph exec deploy/rook-ceph-tools -- curl -sS -o /dev/null -w '%{http_code}' http://<rgw-pod-ip>:8080/`).
 9. **`devbox` VM health (if migrated):** `vmi/devbox` is `Running`, `Ready=True`, `LiveMigratable=True`, `AgentConnected=True`, on its new node.
 
 ### Stop conditions
@@ -794,7 +803,7 @@ For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `k
 
 ### Stage 3: Single-node reboot (`Reboot`)
 
-- **Objective:** Verify the full maintenance sequence on one non-`devbox` node: Ceph prep, `node-maintainer` cordon/drain, `pod-operator` CNPG primary deletion, Tier 2 `Reboot`, boot-ID rotation proof on the same node identity, uncordon, ambient mesh verification, and Ceph recovery.
+- **Objective:** Verify the full maintenance sequence on one non-`devbox` node: Ceph prep, `node-maintainer` cordon/drain, `pod-operator` or `pod-delete` CNPG primary deletion, Tier 2 `Reboot`, boot-ID rotation proof on the same node identity, uncordon, ambient mesh verification, and Ceph recovery.
 - **Procedure:** Follow Section 2.3 on the chosen non-`devbox` node with `mode: default` (or `mode: powercycle` to exercise full UEFI/POST reset and `allowPowercycle: true`).
 - **Success criteria:**
   - Any CNPG `postgres-1` pods on the target node rescheduled cleanly before drain, and `kubectl drain` succeeded without `--disable-eviction`.

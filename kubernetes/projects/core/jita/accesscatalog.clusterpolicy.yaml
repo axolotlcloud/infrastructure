@@ -11,7 +11,10 @@
 # beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
 # argocd-refresh explicitly allowlists argocd, and the jita-argocd-refresh
 # ValidatingAdmissionPolicy limits it to setting an Application's refresh
-# annotation.
+# annotation. ceph-toolbox explicitly allowlists rook-ceph, and the
+# jita-ceph-toolbox ValidatingAdmissionPolicy limits it to fixed ceph commands
+# in the rook-ceph-tools pod. pod-delete explicitly allowlists the sensitive
+# namespaces node maintenance restarts pods in.
 # Talos diagnostics use os:reader client certificates, while mutating Talos
 # operations run inside jita-talos-provider and require a fresh sign-in.
 apiVersion: kyverno.io/v1
@@ -65,6 +68,8 @@ spec:
             - cnpg-backup
             - devbox-migrate
             - argocd-refresh
+            - ceph-toolbox
+            - pod-delete
             - talos-cluster-reader
           # Admin and mutating Talos grants need a sign-in from the last five minutes.
           - name: admin-approvers
@@ -181,6 +186,34 @@ spec:
                   operator: In
                   values:
                   - argocd
+          - name: ceph-toolbox
+            provider: kubernetes
+            target: Required
+            defaultDuration: 10m
+            maxDuration: 30m
+            config:
+              clusterRole: jita-ceph-toolbox
+              namespaceSelector:
+                matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values:
+                  - rook-ceph
+          - name: pod-delete
+            provider: kubernetes
+            target: Required
+            defaultDuration: 15m
+            maxDuration: 1h
+            config:
+              clusterRole: jita-pod-delete
+              namespaceSelector:
+                matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: In
+                  values:
+                  - grafana
+                  - loki
+                  - rook-ceph
           - name: cluster-admin
             provider: kubernetes
             target: None
