@@ -81867,7 +81867,7 @@ spec:
         runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeclientcertificateexpiration
         summary: Client certificate is about to expire.
       expr: |
-        apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and on (job) histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le!~"0|1800"}[5m])) - on (job) group_left () sum by (job) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="1800"}[5m]))) < 604800
+        apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and on (job) histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="0"}[5m]) or clamp_min(rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le!~"0|1800"}[5m]) - on (job, instance) group_left () (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="1800"}[5m]) - on (job, instance) rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="0"}[5m])), 0))) < 604800
       for: 5m
       labels:
         severity: warning
@@ -81878,7 +81878,7 @@ spec:
         runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeclientcertificateexpiration
         summary: Client certificate is about to expire.
       expr: |
-        apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and on (job) histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le!~"0|1800"}[5m])) - on (job) group_left () sum by (job) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="1800"}[5m]))) < 86400
+        apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and on (job) histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="0"}[5m]) or clamp_min(rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le!~"0|1800"}[5m]) - on (job, instance) group_left () (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="1800"}[5m]) - on (job, instance) rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="0"}[5m])), 0))) < 86400
       for: 5m
       labels:
         severity: critical
