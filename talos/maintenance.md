@@ -379,7 +379,7 @@ jita run ceph-toolbox rook-ceph 10m \
   '
 ```
 
-`ceph config get` verifies the stored setting, not the runtime balancer state. Ceph's balancer module reads the stored option on its 60-second `sleep_interval`, so wait at least 70 seconds after `config set` before cordoning `NODE`. Confirming the runtime `self.active` value directly requires a maintainer to run `ceph balancer status` from a pod with `client.admin` (for example, `rook-ceph-tools`), because `client.maintenance` intentionally has no `mgr` capability. If runtime confirmation is needed, wait until a maintainer reports `"active": false` from `ceph balancer status` before draining; otherwise proceed only after the full 70-second convergence window and stop if PG movement or optimizer activity appears.
+`ceph config get mgr mgr/balancer/active` confirms the stored monitor option, not the runtime balancer state. Runtime `self.active` is not exported to Prometheus and requires a maintainer-run `ceph balancer status` from a pod with `client.admin` (for example, `rook-ceph-tools`), because `client.maintenance` intentionally has no `mgr` capability. Ceph's balancer module reads the stored option on its 60-second `sleep_interval`, so waiting at least 70 seconds after `config set` before cordoning `NODE` is best-effort convergence. `ceph osd set noout` is the hard guard against OSD rebalancing during maintenance. Optionally, ask a maintainer to confirm `"active": false` from `ceph balancer status` when desired.
 
 #### Step 3: Cordon, delete CNPG primaries on `NODE`, and drain
 
@@ -471,29 +471,50 @@ Wait until `TalosUpgrade` reaches `Succeeded` (the controller verifies a new boo
      '
    ```
 4. **Ceph recovery gate:** Wait for Section 3 gate 8 to pass: `HEALTH_OK` (`ceph_health_status == 0`), `9/9` OSDs up and in, `3/3` mons in quorum, 100% `active+clean` PGs (`sum(ceph_pg_total - ceph_pg_clean) == 0` and `sum(ceph_pg_total - ceph_pg_active) == 0`), zero `rook-ceph-osd-host-*` PDBs in `rook-ceph`, and each RGW Deployment (`rook-ceph-rgw-axolotl-object-store-a` and `rook-ceph-rgw-axolotl-private-object-store-a`) at `3/3` ready replicas.
-5. **Conditional `mgr fail` (single failover point, only if needed):** Only if Section 3 gate 8 reported `RGW REST API cannot be reached` in the active `rook-ceph-mgr` logs (relevant when RGW pods restarted on `NODE`), fail over the active manager once. Record the active manager name and failover time first, then run the single `ceph mgr fail`:
+5. **Conditional `mgr fail` (single failover point, only if needed):** Only if Section 3 gate 8 reported `RGW REST API cannot be reached` in the active `rook-ceph-mgr` logs (relevant when RGW pods restarted on `NODE`), fail over the active manager once. Recheck the active manager and record the failover timestamp inside the approved command immediately before dispatching `ceph mgr fail`:
+   - **Grant:** `ceph-toolbox`
+   - **Target:** `rook-ceph`
+   - **Duration:** `10m`
+   - **Reason:** `"Fail over active Ceph mgr after RGW restart on <NODE>"`
    ```sh
-   raw=$(kubectl get --raw \
-     '/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=ceph_mgr_status%3D%3D1') || exit 1
-   state=$(jq -r '[.data.result[] | select(.value[1] == "1") | .metric.ceph_daemon] | unique | "\(length) \(join(" "))"' <<<"$raw") || exit 1
-   read -r active_count active_names <<<"$state" || exit 1
-   [[ $active_count == 1 && -n $active_names ]] || { echo "expected exactly one active Ceph mgr, got: $state" >&2; exit 1; }
-   BEFORE_MGR=$active_names
-   FAILOVER_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+   set -euo pipefail
 
+   FAILOVER_RECORD=$(mktemp /home/ceph-mgr-failover.XXXXXX)
    jita run ceph-toolbox rook-ceph 10m \
      "Fail over active Ceph mgr after RGW restart on ${NODE}" -- \
-     kubectl -n rook-ceph exec -c ceph ceph-maintenance-0 -- ceph mgr fail
+     bash -euo pipefail -c '
+       record=$1
+       raw=$(kubectl --request-timeout=10s get --raw \
+         "/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=ceph_mgr_status%3D%3D1") || exit 1
+       state=$(jq -r "[.data.result[] | select(.value[1] == \"1\") | .metric.ceph_daemon] | unique | \"\(length) \(join(\" \"))\"" <<<"$raw") || exit 1
+       read -r active_count active_names <<<"$state" || exit 1
+       [[ $active_count == 1 && -n $active_names ]] || { echo "expected exactly one active Ceph mgr, got: $state" >&2; exit 1; }
+       FAILOVER_TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+       printf "%s\n%s\n" "$active_names" "$FAILOVER_TS" > "$record"
+       kubectl -n rook-ceph exec -c ceph ceph-maintenance-0 -- ceph mgr fail
+     ' bash "$FAILOVER_RECORD"
+   {
+     read -r BEFORE_MGR
+     read -r FAILOVER_TS
+   } < "$FAILOVER_RECORD"
+   [[ -n $BEFORE_MGR && -n $FAILOVER_TS ]] || { echo "missing failover record in ${FAILOVER_RECORD}" >&2; exit 1; }
+   rm -f "$FAILOVER_RECORD"
    ```
-   Wait up to 120 seconds for a different active manager, failing on query errors, ambiguous active counts, or timeout:
+   Wait up to 120 seconds for a different active manager, failing on query errors, ambiguous active counts, deadline expiry after a response, or timeout:
    ```sh
+   set -euo pipefail
+
    AFTER_MGR=""
    deadline=$((SECONDS + 120))
    while ((SECONDS < deadline)); do
-     raw=$(kubectl get --raw \
+     raw=$(kubectl --request-timeout=10s get --raw \
        '/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=ceph_mgr_status%3D%3D1') || exit 1
      state=$(jq -r '[.data.result[] | select(.value[1] == "1") | .metric.ceph_daemon] | unique | "\(length) \(join(" "))"' <<<"$raw") || exit 1
      read -r active_count active_names <<<"$state" || exit 1
+     if ((SECONDS >= deadline)); then
+       echo "deadline elapsed after active Ceph mgr poll response" >&2
+       exit 1
+     fi
      if [[ $active_count == 1 && -n $active_names && $active_names != "$BEFORE_MGR" ]]; then
        AFTER_MGR=$active_names
        break
@@ -506,13 +527,13 @@ Wait until `TalosUpgrade` reaches `Succeeded` (the controller verifies a new boo
    done
    [[ -n $AFTER_MGR ]] || { echo "no new active Ceph mgr within the deadline" >&2; exit 1; }
    ```
-   Confirm the new active manager's pod and inspect only its post-failover logs, anchored to `${FAILOVER_TIME}`:
+   Confirm the new active manager's pod and inspect only its post-failover logs, anchored to `${FAILOVER_TS}`:
    ```sh
    AFTER_POD=$(kubectl -n rook-ceph get pod \
      -l "app=rook-ceph-mgr,ceph_daemon_id=${AFTER_MGR#mgr.}" \
      -o jsonpath='{.items[0].metadata.name}') || exit 1
    [[ -n $AFTER_POD ]] || { echo "no pod found for active Ceph mgr ${AFTER_MGR}" >&2; exit 1; }
-   mgr_logs=$(kubectl -n rook-ceph logs "$AFTER_POD" -c mgr --since-time="$FAILOVER_TIME") || exit 1
+   mgr_logs=$(kubectl -n rook-ceph logs "$AFTER_POD" -c mgr --since-time="$FAILOVER_TS") || exit 1
    if grep -q 'RGW REST API cannot be reached' <<<"$mgr_logs"; then
      echo "new active Ceph mgr ${AFTER_MGR} still logs RGW REST API cannot be reached" >&2
      exit 1
@@ -533,7 +554,7 @@ Wait until `TalosUpgrade` reaches `Succeeded` (the controller verifies a new boo
        [[ "${active}" == "true" ]] || { echo "expected stored mgr/balancer/active=true, got: ${active}" >&2; exit 1; }
      '
    ```
-   `ceph config get` verifies the stored `true` setting; the balancer module applies it on its next 60-second `sleep_interval`, so allow one full loop interval (about 60 seconds) for convergence. Confirming runtime `self.active` directly requires a maintainer to run `ceph balancer status` from a pod with `client.admin` (for example, `rook-ceph-tools`), because `client.maintenance` intentionally has no `mgr` capability. Don't infer the runtime state from optimizer log lines or their absence.
+   `ceph config get mgr mgr/balancer/active` confirms the stored monitor option `true`; runtime `self.active` is not exported to Prometheus and requires a maintainer-run `ceph balancer status` from a pod with `client.admin` (for example, `rook-ceph-tools`), because `client.maintenance` intentionally has no `mgr` capability. The balancer module applies the stored setting on its next 60-second `sleep_interval`, so allowing one full loop interval (about 60 seconds) is best-effort convergence. `ceph osd set noout` is the hard guard against OSD rebalancing during maintenance, and unsetting `noout` is what permits normal recovery. Optionally, ask a maintainer to confirm `"active": true` from `ceph balancer status` when desired. Don't infer the runtime state from optimizer log lines or their absence.
 
 ______________________________________________________________________
 
@@ -550,7 +571,7 @@ Rules for rolling Talos OS upgrades:
 
 1. Complete Section 1 preflight checks.
 2. Take a fresh `EtcdSnapshot` (Section 2.2).
-3. Run Ceph prep once (`ceph-toolbox` in `rook-ceph`, `10m`, `"Disable Ceph balancer and set noout before rolling Talos OS upgrade"`): `ceph config set mgr mgr/balancer/active false`, verify `ceph config get mgr mgr/balancer/active` returns `false`, and run `ceph osd set noout` in `ceph-maintenance-0` (`-c ceph`), then wait the 70-second balancer convergence window from Section 2.3, Step 2 before cordoning the first node. Confirming runtime `self.active` directly requires a maintainer-run `ceph balancer status` because `client.maintenance` has no `mgr` capability.
+3. Run Ceph prep once (`ceph-toolbox` in `rook-ceph`, `10m`, `"Disable Ceph balancer and set noout before rolling Talos OS upgrade"`): `ceph config set mgr mgr/balancer/active false`, verify `ceph config get mgr mgr/balancer/active` returns `false`, and run `ceph osd set noout` in `ceph-maintenance-0` (`-c ceph`), then wait the 70-second window from Section 2.3, Step 2 before cordoning the first node. `ceph config get` confirms only the stored monitor option; waiting 70 seconds is best-effort convergence, runtime `self.active` is not exported to Prometheus and requires an optional maintainer-run `ceph balancer status` with `client.admin` (because `client.maintenance` has no `mgr` capability), and `ceph osd set noout` is the hard guard against OSD rebalancing.
 
 #### Repeat for each node `NODE`
 
@@ -600,7 +621,7 @@ Rules for rolling Talos OS upgrades:
 
 #### After the final node
 
-- Follow Section 2.3, Step 5.6 (`ceph-toolbox` in `rook-ceph`, `10m`, `"Re-enable Ceph balancer and confirm final health after Talos OS upgrade"`): confirm `noout` is unset and `ceph status` shows `HEALTH_OK`, run `ceph config set mgr mgr/balancer/active true` and verify `ceph config get mgr mgr/balancer/active` returns `true` in `ceph-maintenance-0` (`-c ceph`), and allow the 60-second mgr loop convergence window. Confirming runtime `self.active` directly requires a maintainer-run `ceph balancer status` because `client.maintenance` has no `mgr` capability.
+- Follow Section 2.3, Step 5.6 (`ceph-toolbox` in `rook-ceph`, `10m`, `"Re-enable Ceph balancer and confirm final health after Talos OS upgrade"`): confirm `noout` is unset and `ceph status` shows `HEALTH_OK`, run `ceph config set mgr mgr/balancer/active true` and verify `ceph config get mgr mgr/balancer/active` returns `true` in `ceph-maintenance-0` (`-c ceph`), and allow the 60-second mgr loop window. `ceph config get` confirms only the stored monitor option; allowing 60 seconds is best-effort convergence, runtime `self.active` is not exported to Prometheus and requires an optional maintainer-run `ceph balancer status` with `client.admin` (because `client.maintenance` has no `mgr` capability), and `ceph osd set noout` is the hard guard against OSD rebalancing during maintenance.
 - Verify all three nodes show `<TARGET_TAG>` in `kubectl get nodes -o wide`, all Argo CD apps are `Synced`/`Healthy`, and `curl --cacert /etc/ssl/certs/ca-certificates.crt https://axolotl.cloud` returns `200`.
 
 ______________________________________________________________________
