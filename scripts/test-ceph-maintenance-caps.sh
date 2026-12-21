@@ -206,6 +206,7 @@ maint_ceph() {
 
 failures=0
 passed=0
+inconclusive=0
 
 contains_dummy_secret() {
   grep -qE "${dummy_mod_secret}|${dummy_ck_secret}" <<<"$1"
@@ -283,13 +284,21 @@ expect_malformed() {
   fi
 }
 
+balancer_active_value() {
+  local out
+  out=$(admin_ceph balancer status 2>/dev/null) || return 1
+  python3 -c 'import json, sys; print(str(json.load(sys.stdin)["active"]).lower())' <<<"$out"
+}
+
 # Mgr-dispatched commands: client.maintenance has zero mgr caps, so verify the
 # admin control succeeds on the live mgr and report whether maintenance receives
-# an explicit EACCES (13) or times out waiting for a mgr ticket (124).
+# an explicit EACCES (13) or times out waiting for a mgr ticket (124). A timeout
+# is reported as inconclusive, not as a passed authorization denial. For the
+# mutating balancer off case, assert the runtime active state did not change.
 expect_mgr_blocked() {
-  local revert_cmd=$1
-  shift
-  local admin_out admin_rc=0 out rc=0
+  local check_balancer=$1 revert_cmd=$2
+  shift 2
+  local admin_out admin_rc=0 out rc=0 before_state="" after_state="" state_note=""
   admin_out=$(admin_ceph "$@" 2>&1) || admin_rc=$?
   if ((admin_rc != 0)); then
     failures=$((failures + 1))
@@ -298,15 +307,48 @@ expect_mgr_blocked() {
   fi
   if [[ -n $revert_cmd ]]; then
     # shellcheck disable=SC2086
-    admin_ceph $revert_cmd >/dev/null 2>&1 || true
+    if ! admin_ceph $revert_cmd >/dev/null 2>&1; then
+      failures=$((failures + 1))
+      printf 'FAIL [mgr-control]    %-50s revert failed: %s\n' "$*" "$revert_cmd" >&2
+      return
+    fi
+  fi
+  if ((check_balancer)); then
+    for _ in $(seq 45); do
+      if ! before_state=$(balancer_active_value); then
+        failures=$((failures + 1))
+        printf 'FAIL [mgr-state]      %-50s could not read balancer status before command\n' "$*" >&2
+        return
+      fi
+      [[ $before_state == "true" ]] && break
+      sleep 2
+    done
+    if [[ $before_state != "true" ]]; then
+      failures=$((failures + 1))
+      printf 'FAIL [mgr-state]      %-50s expected runtime balancer active=true before command, got %s\n' "$*" "$before_state" >&2
+      return
+    fi
   fi
   out=$(MAINT_TIMEOUT=8 maint_ceph "$@" 2>&1) || rc=$?
+  if ((check_balancer)); then
+    if ! after_state=$(balancer_active_value); then
+      failures=$((failures + 1))
+      printf 'FAIL [mgr-state]      %-50s could not read balancer status after command\n' "$*" >&2
+      return
+    fi
+    if [[ $after_state != "$before_state" ]]; then
+      failures=$((failures + 1))
+      printf 'FAIL [mgr-state]      %-50s runtime balancer active changed from %s to %s\n' "$*" "$before_state" "$after_state" >&2
+      return
+    fi
+    state_note="; runtime balancer active=${after_state} unchanged"
+  fi
   if ((rc == 13)) && grep -qiE 'EACCES|access denied' <<<"$out"; then
     passed=$((passed + 1))
-    printf 'PASS [mgr-auth-deny]  %-50s rc=%s (admin control ok)\n' "$*" "$rc"
+    printf 'PASS [mgr-auth-deny]  %-50s rc=%s (admin control ok%s)\n' "$*" "$rc" "$state_note"
   elif ((rc == 124)); then
-    passed=$((passed + 1))
-    printf 'PASS [mgr-timeout]    %-50s rc=%s (admin ok; no mgr cap -> no ticket)\n' "$*" "$rc"
+    inconclusive=$((inconclusive + 1))
+    printf 'INCONCLUSIVE [mgr-timeout] %-42s rc=%s (admin ok; no mgr cap, timed out without authorization denial%s)\n' "$*" "$rc" "$state_note"
   else
     failures=$((failures + 1))
     printf 'FAIL [mgr-blocked]    %-50s expected EACCES(13) or timeout(124), got rc=%s out=%s\n' "$*" "$rc" "$(tr '\n' ' ' <<<"$out" | cut -c1-120)" >&2
@@ -404,12 +446,12 @@ echo "--- Malformed command rejection (EINVAL / exit 22, distinct from auth)"
 expect_malformed osd set noout extra
 
 echo "--- Mgr-dispatched commands (admin succeeds; client.maintenance has zero mgr caps)"
-expect_mgr_blocked "" pg stat
-expect_mgr_blocked "" balancer status
-expect_mgr_blocked "balancer on" balancer off
+expect_mgr_blocked 0 "" pg stat
+expect_mgr_blocked 0 "" balancer status
+expect_mgr_blocked 1 "balancer on" balancer off
 
 echo "--- Final allowed command (fails the single test mgr)"
 expect_allow mgr fail
 
-echo "Summary: $passed passed, $failures failed."
+echo "Summary: $passed passed, $failures failed, $inconclusive inconclusive."
 ((failures == 0))

@@ -74,6 +74,8 @@ spec:
           SECRET_DIR="/var/lib/rook-ceph-client"
           SECRET_FILE="${SECRET_DIR}/secret.keyring"
           KEYRING_FILE="/etc/ceph/keyring"
+          key_generation=""
+          mon_generation=""
 
           trap 'exit 0' TERM INT
 
@@ -82,47 +84,66 @@ spec:
             readlink "${dir}/..data" 2>/dev/null || readlink -f "${file}"
           }
 
-          write_endpoints() {
-            endpoints=$(cat "${MON_CONFIG}")
-            mon_endpoints=$(echo "${endpoints}" | sed 's/[a-z0-9_-]\+=//g')
-            cat <<EOF > "${CEPH_CONFIG}.tmp"
+          render_endpoints() {
+            local tmp=$1 endpoints mon_endpoints
+            endpoints=$(cat "${MON_CONFIG}") || return 1
+            mon_endpoints=$(echo "${endpoints}" | sed 's/[a-z0-9_-]\+=//g') || return 1
+            cat <<EOF > "${tmp}"
           [global]
           mon_host = ${mon_endpoints}
 
           [client.maintenance]
           keyring = ${KEYRING_FILE}
           EOF
-            mv "${CEPH_CONFIG}.tmp" "${CEPH_CONFIG}"
           }
 
-          write_keyring() {
+          render_keyring() {
+            local tmp=$1 ceph_secret
+            ceph_secret=$(cat "${SECRET_FILE}") || return 1
             (
               umask 077
-              ceph_secret=$(cat "${SECRET_FILE}")
-              cat <<EOF > "${KEYRING_FILE}.tmp"
+              cat <<EOF > "${tmp}"
           [client.maintenance]
           key = ${ceph_secret}
           EOF
-              mv "${KEYRING_FILE}.tmp" "${KEYRING_FILE}"
-            )
+            ) || return 1
+            chmod 0600 "${tmp}"
           }
 
-          write_keyring
-          write_endpoints
+          reconcile_projection() {
+            local src=$1 dst=$2 dir=$3 generation_var=$4 render_fn=$5
+            local generation current after tmp="${dst}.tmp.$$"
+            while true; do
+              generation=$(projection_target "${dir}" "${src}") || return 1
+              current=${!generation_var}
+              if [[ -n ${current} && ${generation} == "${current}" ]]; then
+                return 0
+              fi
+              rm -f "${tmp}"
+              "${render_fn}" "${tmp}" || {
+                rm -f "${tmp}"
+                return 1
+              }
+              after=$(projection_target "${dir}" "${src}") || {
+                rm -f "${tmp}"
+                return 1
+              }
+              if [[ ${after} != "${generation}" ]]; then
+                rm -f "${tmp}"
+                continue
+              fi
+              mv -f "${tmp}" "${dst}" || {
+                rm -f "${tmp}"
+                return 1
+              }
+              printf -v "${generation_var}" '%s' "${generation}"
+              return 0
+            done
+          }
 
-          mon_target=$(projection_target "${MON_DIR}" "${MON_CONFIG}")
-          key_target=$(projection_target "${SECRET_DIR}" "${SECRET_FILE}")
           while true; do
-            latest_mon=$(projection_target "${MON_DIR}" "${MON_CONFIG}")
-            if [[ "${latest_mon}" != "${mon_target}" ]]; then
-              write_endpoints
-              mon_target=${latest_mon}
-            fi
-            latest_key=$(projection_target "${SECRET_DIR}" "${SECRET_FILE}")
-            if [[ "${latest_key}" != "${key_target}" ]]; then
-              write_keyring
-              key_target=${latest_key}
-            fi
+            reconcile_projection "${SECRET_FILE}" "${KEYRING_FILE}" "${SECRET_DIR}" key_generation render_keyring || exit 1
+            reconcile_projection "${MON_CONFIG}" "${CEPH_CONFIG}" "${MON_DIR}" mon_generation render_endpoints || exit 1
             sleep 10 &
             wait $!
           done
