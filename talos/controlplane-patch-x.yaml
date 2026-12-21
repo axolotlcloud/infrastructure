@@ -702,3 +702,11 @@ cluster:
       name: none
   proxy:
     disabled: true
+  # Serve metrics on the node IPs so Prometheus can scrape them; both ports
+  # still require authorized clients for /metrics.
+  controllerManager:
+    extraArgs:
+      bind-address: 0.0.0.0
+  scheduler:
+    extraArgs:
+      bind-address: 0.0.0.0
