@@ -2,6 +2,8 @@ nameOverride: coredns-internal
 fullnameOverride: coredns-internal
 
 image:
+  registry: ""
+  repository: codeberg.org/k8s-gateway/k8s_gateway
   tag: 1.12.0
 
 # Internal (split-horizon) DNS for axolotl.cloud. Routes attached to an
