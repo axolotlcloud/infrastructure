@@ -24,7 +24,7 @@ helmCharts:
   namespace: sure
   name: sure
   repo: https://we-promise.github.io/sure
-  version: 0.7.6
+  version: 2026.12.9
   valuesFile: values.yaml
 
 patches:
