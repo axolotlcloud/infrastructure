@@ -114,14 +114,14 @@ runtimeClassName: ""
 resourcesCrossplane:
   limits:
     # -- CPU resource limits for the Crossplane pod.
-    cpu: 500m
+    cpu: null
     # -- Memory resource limits for the Crossplane pod.
     memory: 1024Mi
   requests:
     # -- CPU resource requests for the Crossplane pod.
     cpu: 100m
     # -- Memory resource requests for the Crossplane pod.
-    memory: 256Mi
+    memory: 1024Mi
 
 securityContextCrossplane:
   # -- The user ID used by the Crossplane pod.
