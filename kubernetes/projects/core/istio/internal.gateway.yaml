@@ -3,6 +3,9 @@ kind: Gateway
 metadata:
   name: axolotl-internal
   namespace: istio-ingress
+  labels:
+    # Move this pin and verify the managed Deployment before pruning its old revision.
+    istio.io/rev: "1-30-10"
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
 spec:
