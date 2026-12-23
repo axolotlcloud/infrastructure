@@ -35,6 +35,9 @@ bgpControlPlane:
   enabled: true
 cni:
   exclusive: false
+  # Explicit null deletes the chart default limits added in 1.19, keeping the existing requests.
+  resources:
+    limits: ~
 enableRuntimeDeviceDetection: true
 enableCiliumEndpointSlice: false
 gatewayAPI:
