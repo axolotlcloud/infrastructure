@@ -2,7 +2,6 @@ nameOverride: coredns-internal
 fullnameOverride: coredns-internal
 
 image:
-  registry: ""
   repository: codeberg.org/k8s-gateway/k8s_gateway
   tag: 1.12.0
 
@@ -12,42 +11,50 @@ image:
 # annotation (e.g. devbox.axolotl.cloud); everything else falls through to
 # public DNS. AAAA/HTTPS for known names return NODATA, so clients
 # don't get Cloudflare's IPv6/ECH answers for internal names.
-domain: axolotl.cloud
+servers:
+- zones:
+  - zone: .
+    use_tcp: true
+  # Keep the container listener on 1053 so the Service targetPort stays 1053
+  # through the rollout; expose it as port 53 on the LoadBalancer Service.
+  port: 1053
+  servicePort: 53
+  plugins:
+  - name: k8s_gateway
+    parameters: axolotl.cloud
+    configBlock: |-
+      apex coredns-internal.coredns-internal
+      ttl 60
+      resources HTTPRoute Service
+      gatewayClasses istio-internal
+      fallthrough
+  - name: log
+  - name: errors
+  - name: health
+    configBlock: |-
+      lameduck 5s
+  - name: ready
+  - name: prometheus
+    parameters: 0.0.0.0:9153
+  # Forward straight to public resolvers, not /etc/resolv.conf: the router
+  # forwards axolotl.cloud here, so going back through it would loop.
+  - name: forward
+    parameters: . 1.1.1.1 1.0.0.1
+  - name: loop
+  - name: reload
+  - name: loadbalance
 
-ttl: 60
-
-watchedResources: [ "HTTPRoute", "Service" ]
-
-filters:
-  gatewayClasses: [ "istio-internal" ]
-
-fallthrough:
-  enabled: true
-
-extraZonePlugins:
-- name: log
-- name: errors
-- name: health
-  configBlock: |-
-    lameduck 5s
-- name: ready
-- name: prometheus
-  parameters: 0.0.0.0:9153
-# Forward straight to public resolvers, not /etc/resolv.conf: the router
-# forwards axolotl.cloud here, so going back through it would loop.
-- name: forward
-  parameters: . 1.1.1.1 1.0.0.1
-- name: loop
-- name: reload
-- name: loadbalance
+serviceType: LoadBalancer
 
 service:
-  type: LoadBalancer
   annotations:
     lbipam.cilium.io/ips: 10.0.11.53
-  useTcp: true
 
 replicaCount: 3
+
+rollingUpdate:
+  maxUnavailable: 25%
+  maxSurge: 25%
 
 topologySpreadConstraints:
 - maxSkew: 1
@@ -62,6 +69,8 @@ resources:
     cpu: 10m
     memory: 32Mi
   limits:
+    # Chart 4.x defaults limits.cpu to 100m; null keeps containers without a CPU limit.
+    cpu: null
     memory: 128Mi
 
 podSecurityContext:
@@ -69,8 +78,30 @@ podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
+# Chart 4.x no longer injects runAsUser 1000 (the old secure default). The scratch
+# image has no USER, so runAsNonRoot requires this explicit UID.
 securityContext:
+  runAsUser: 1000
   allowPrivilegeEscalation: false
   readOnlyRootFilesystem: true
   capabilities:
     drop: [ "ALL" ]
+
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+  failureThreshold: 5
+
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  successThreshold: 1
+  failureThreshold: 5
+
+deployment:
+  dnsPolicy: ClusterFirst
