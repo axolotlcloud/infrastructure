@@ -1,6 +1,6 @@
 # Talos
 
-To generate configuration for each node, run the following commands. Before applying, check each file with `talosctl -n <node-ip> apply-config --file <file> --dry-run`, using 10.0.10.10 for axolotl-0, 10.0.10.11 for axolotl-1, and 10.0.10.12 for axolotl-2.
+To generate configuration for each node, run the following commands. Before applying, check each file with `talosctl -n <node-ip> apply-config --file <file> --dry-run`, using 10.0.10.10 for axolotl-0, 10.0.10.11 for axolotl-1, and 10.0.10.12 for axolotl-2. The generated files contain plaintext secrets and should be deleted after applying.
 
 ```sh
 talosctl gen config axolotl https://k8s.lan.axolotl.cloud:6443 --talos-version=v1.10.9 --with-secrets secrets.yaml --config-patch @controlplane-patch-x.yaml --config-patch @controlplane-patch-0.yaml --output-types controlplane -o axolotl-0.yaml
