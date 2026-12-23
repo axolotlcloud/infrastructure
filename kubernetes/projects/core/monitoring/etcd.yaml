@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: etcd
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: etcd
+spec:
+  clusterIP: None
+  ports:
+  - name: http-metrics
+    port: 2381
+    protocol: TCP
+    targetPort: 2381
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: etcd
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: etcd
+subsets:
+- addresses:
+  - ip: 10.0.10.10
+    nodeName: axolotl-0
+    targetRef:
+      kind: Node
+      name: axolotl-0
+  - ip: 10.0.10.11
+    nodeName: axolotl-1
+    targetRef:
+      kind: Node
+      name: axolotl-1
+  - ip: 10.0.10.12
+    nodeName: axolotl-2
+    targetRef:
+      kind: Node
+      name: axolotl-2
+  ports:
+  - name: http-metrics
+    port: 2381
+    protocol: TCP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: etcd
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: etcd
+    app.kubernetes.io/part-of: kube-prometheus
+spec:
+  endpoints:
+  - interval: 30s
+    port: http-metrics
+    scheme: http
+  jobLabel: app.kubernetes.io/name
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: etcd

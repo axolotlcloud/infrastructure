@@ -1,0 +1,99 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: axolotl-cluster-alerts
+  namespace: monitoring
+  labels:
+    prometheus: k8s
+    role: alert-rules
+spec:
+  groups:
+  - name: etcd
+    rules:
+    - alert: EtcdMetricsAbsent
+      annotations:
+        description: Prometheus has no scrape targets for the etcd job.
+        summary: etcd metrics are unavailable.
+      expr: absent(up{job="etcd"})
+      for: 5m
+      labels:
+        severity: critical
+    - alert: EtcdMemberDown
+      annotations:
+        description: 'The etcd member at {{ $labels.instance }} has been unreachable for more than 5 minutes.'
+        summary: An etcd member is down.
+      expr: up{job="etcd"} == 0
+      for: 5m
+      labels:
+        severity: critical
+    - alert: EtcdMembersMissing
+      annotations:
+        description: Prometheus is scraping {{ $value }} etcd members, fewer than the expected 3.
+        summary: An etcd member is missing from Prometheus target discovery.
+      expr: count(up{job="etcd"}) < 3
+      for: 5m
+      labels:
+        severity: critical
+    - alert: EtcdQuorumAtRisk
+      annotations:
+        description: Fewer than 2 of the 3 etcd members have been up for more than 2 minutes.
+        summary: The etcd cluster is at risk of losing quorum.
+      # sum, not count(up == 1), so zero up targets still yields a sample.
+      expr: (sum(up{job="etcd"}) or vector(0)) < 2
+      for: 2m
+      labels:
+        severity: critical
+    - alert: EtcdNoLeader
+      annotations:
+        description: 'The etcd member at {{ $labels.instance }} reports no leader.'
+        summary: The etcd cluster has no leader.
+      expr: etcd_server_has_leader{job="etcd"} == 0
+      for: 1m
+      labels:
+        severity: critical
+  - name: nodes
+    rules:
+    - alert: KubeNodeNotReadyCritical
+      annotations:
+        description: '{{ $labels.node }} has been unready for more than 5 minutes.'
+        summary: A node is not ready.
+      expr: kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true"} == 0
+      for: 5m
+      labels:
+        severity: critical
+    - alert: KubeletNodeDown
+      annotations:
+        description: 'Prometheus has been unable to scrape the kubelet on {{ $labels.node }} for more than 5 minutes.'
+        summary: A kubelet is down.
+      expr: up{job="kubelet", metrics_path="/metrics"} == 0
+      for: 5m
+      labels:
+        severity: critical
+  - name: ceph
+    rules:
+    - alert: CephMetricsAbsent
+      annotations:
+        description: Prometheus has not received ceph_health_status for more than 5 minutes, so Ceph health cannot be evaluated.
+        summary: Ceph metrics are unavailable.
+      expr: absent(ceph_health_status)
+      for: 5m
+      labels:
+        severity: critical
+  - name: argocd
+    rules:
+    - alert: ArgoCDApplicationOutOfSync
+      annotations:
+        description: 'Argo CD application {{ $labels.name }} has had sync status {{ $labels.sync_status }} for more than 15 minutes.'
+        summary: An Argo CD application is out of sync.
+      expr: argocd_app_info{sync_status!="Synced"} == 1
+      for: 15m
+      labels:
+        severity: warning
+    - alert: ArgoCDApplicationDegraded
+      annotations:
+        description: 'Argo CD application {{ $labels.name }} has been degraded for more than 15 minutes.'
+        summary: An Argo CD application is degraded.
+      expr: argocd_app_info{health_status="Degraded"} == 1
+      for: 15m
+      labels:
+        severity: critical

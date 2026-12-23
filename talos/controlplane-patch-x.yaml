@@ -697,6 +697,9 @@ machine:
           - CAP_PERFMON
 cluster:
   allowSchedulingOnControlPlanes: true
+  etcd:
+    extraArgs:
+      listen-metrics-urls: http://0.0.0.0:2381
   network:
     cni:
       name: none
