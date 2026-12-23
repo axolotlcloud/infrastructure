@@ -14,10 +14,18 @@ spec:
     spec:
       containers:
       - name: tika
-        image: apache/tika:3.3.0.0
+        image: apache/tika:4.3.0
+        args:
+        - -c
+        - /etc/tika/tika-config.json
         ports:
         - name: http
           containerPort: 9998
+        resources:
+          requests:
+            memory: 4Gi
+          limits:
+            memory: 4Gi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -25,3 +33,12 @@ spec:
           runAsNonRoot: true
           seccompProfile:
             type: RuntimeDefault
+        volumeMounts:
+        - name: tika-config
+          mountPath: /etc/tika/tika-config.json
+          subPath: tika-config.json
+          readOnly: true
+      volumes:
+      - name: tika-config
+        configMap:
+          name: tika-config
