@@ -38,10 +38,17 @@ spec:
         syncOptions:
         - ServerSideApply=true
   templatePatch: |
-    {{- if not (has .values.app .autoSyncExclusions) }}
+    {{- if or (not (has .values.app .autoSyncExclusions)) (eq .values.app "istio") }}
     spec:
       syncPolicy:
+        {{- if not (has .values.app .autoSyncExclusions) }}
         automated:
           prune: true
           selfHeal: true
+        {{- end }}
+        {{- if eq .values.app "istio" }}
+        syncOptions:
+        - ServerSideApply=true
+        - PruneLast=true
+        {{- end }}
     {{- end }}
