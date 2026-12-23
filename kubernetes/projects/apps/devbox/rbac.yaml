@@ -128,8 +128,8 @@ rules:
 - apiGroups: [""]
   resources: ["services/proxy"]
   resourceNames:
-  - http:loki-gateway:http-metrics
-  - loki-gateway:http-metrics
+  - http:loki-gateway:http
+  - loki-gateway:http
   verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
