@@ -2,7 +2,7 @@ nameOverride: coredns-internal
 fullnameOverride: coredns-internal
 
 image:
-  tag: 1.8.2
+  tag: 1.12.0
 
 # Internal (split-horizon) DNS for axolotl.cloud. Routes attached to an
 # istio-internal gateway resolve to that gateway's LAN IP, and LoadBalancer
