@@ -32,7 +32,6 @@ data:
   PROXY_AUTOPROVISION_CLAIM_GROUPS: roles
   PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD: jwt
   PROXY_OIDC_SKIP_USER_INFO: "true"
-  PROXY_OIDC_JWKS_URI: https://login.microsoftonline.com/ecf32f86-3c92-49c6-8326-ce16b6789462/discovery/v2.0/keys
   PROXY_OIDC_REWRITE_WELLKNOWN: "true"
   PROXY_ROLE_ASSIGNMENT_DRIVER: oidc
   PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM: roles
@@ -62,8 +61,6 @@ data:
   OC_OIDC_CLIENT_SCOPES: openid,profile,email,offline_access,api://opencloud/OpenCloud.Read
 
   # Collabora
-  COLLABORA_DOMAIN: office-collabora.axolotl.cloud
-  WOPISERVER_DOMAIN: office-wopiserver.axolotl.cloud
   NATS_NATS_HOST: 0.0.0.0
   GATEWAY_GRPC_ADDR: 0.0.0.0:9142
   FRONTEND_APP_HANDLER_SECURE_VIEW_APP_ADDR: eu.opencloud.api.collaboration
