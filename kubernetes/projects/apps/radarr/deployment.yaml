@@ -18,8 +18,8 @@ spec:
     spec:
       containers:
       - name: gluetun
-        # Built 2026-12-18; no matching version tag.
-        image: ghcr.io/qdm12/gluetun@sha256:5b0942d03d3997523d92cce413c77da8f3dad4e34e64c7fb9baa09a1d4a7fe87
+        # Built 2026-12-21; no matching version tag.
+        image: ghcr.io/qdm12/gluetun@sha256:6de0e8b9654e44b83eb74b78777b5d8acd05d157362bdd990086745a7412a468
         imagePullPolicy: Always
         securityContext:
           capabilities:
