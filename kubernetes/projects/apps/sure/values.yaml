@@ -20,6 +20,7 @@ rails:
   env: production
   # Extra environment variables (non-sensitive). Key/values become env vars.
   extraEnv:
+    ACTIVE_STORAGE_SERVICE: generic_s3
     AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED: "false"
     AUTH_LOCAL_LOGIN_ENABLED: "false"
     AUTH_JIT_MODE: create_and_link # or link_only
