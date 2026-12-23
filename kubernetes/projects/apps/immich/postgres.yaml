@@ -9,7 +9,7 @@ spec:
   instances: 1
   storage:
     size: 250Gi
-  imageName: ghcr.io/tensorchord/cloudnative-vectorchord:17-0.4.3
+  imageName: ghcr.io/tensorchord/cloudnative-vectorchord:17-1.1.1
   bootstrap:
     initdb:
       postInitSQL:
