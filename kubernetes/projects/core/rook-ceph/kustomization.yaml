@@ -6,7 +6,7 @@ resources:
 - https://raw.githubusercontent.com/rook/rook/v1.17.7/deploy/examples/crds.yaml
 - https://raw.githubusercontent.com/rook/rook/v1.17.7/deploy/examples/operator.yaml
 - https://github.com/kubernetes-csi/external-snapshotter/client/config/crd?ref=v8.7.1
-- https://github.com/kubernetes-csi/external-snapshotter/deploy/kubernetes/snapshot-controller?ref=v8.3.0
+- https://github.com/kubernetes-csi/external-snapshotter/deploy/kubernetes/snapshot-controller?ref=v8.7.1
 - https://raw.githubusercontent.com/rook/rook/refs/tags/v1.17.7/deploy/examples/monitoring/rbac.yaml
 - https://raw.githubusercontent.com/rook/rook/refs/tags/v1.17.7/deploy/examples/monitoring/localrules.yaml
 - ./blockpool.yaml
@@ -23,6 +23,10 @@ resources:
 - ./storageclass-bucket-private.yaml
 - ./storageclass-fs.yaml
 - ./storageclass-rbd.yaml
+
+images:
+- name: registry.k8s.io/sig-storage/snapshot-controller
+  newTag: v8.7.1
 
 patches:
 - path: ./operator.configmap.yaml
