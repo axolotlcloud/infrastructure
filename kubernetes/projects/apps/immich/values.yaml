@@ -9,7 +9,7 @@ controllers:
     containers:
       main:
         image:
-          tag: v2.7.5
+          tag: v4.0.1
         env:
           REDIS_HOSTNAME: redis
           REDIS_PORT: "6379"
@@ -20,7 +20,7 @@ controllers:
               key: uri
           DB_STORAGE_TYPE: HDD
           IMMICH_CONFIG_FILE: /config/immich-config.yaml
-          IMMICH_MACHINE_LEARNING_URL: '{{ printf "http://%s-machine-learning:3003" .Release.Name }}'
+          IMMICH_CONFIG_MACHINE_LEARNING_URLS: '{{ printf "http://%s-machine-learning:3003" .Release.Name }}'
           IMMICH_ALLOW_SETUP: "false"
           IMMICH_HELMET_FILE: "true"
 
@@ -60,10 +60,8 @@ valkey:
   persistence:
     data:
       enabled: true
-      size: 1Gi
       # Optional: Set this to persistentVolumeClaim to keep job queues persistent
       type: emptyDir
-      accessMode: ReadWriteOnce
       # Immich components
 
 server:
