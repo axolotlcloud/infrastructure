@@ -17,7 +17,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
       - name: collaboration
-        image: opencloudeu/opencloud:7.2.7
+        image: opencloudeu/opencloud:9.1.2
         command:
         - /bin/sh
         args:
