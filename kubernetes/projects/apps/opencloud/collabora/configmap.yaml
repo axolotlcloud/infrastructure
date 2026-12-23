@@ -6,11 +6,11 @@ metadata:
 data:
   aliasgroup1: https://office-wopiserver.axolotl.cloud
   DONT_GEN_SSL_CERT: "YES"
+  content_security_policy: "frame-ancestors office.axolotl.cloud;"
   extra_params: |
-    --o:ssl.enable=false \
-    --o:ssl.ssl_verification=false \
-    --o:ssl.termination=true \
-    --o:welcome.enable=false \
-    --o:net.frame_ancestors=office.axolotl.cloud \
-    --o:net.lok_allow.host[14]=office.axolotl.cloud \
+    --o:ssl.enable=false
+    --o:ssl.ssl_verification=false
+    --o:ssl.termination=true
+    --o:welcome.enable=false
+    --o:net.lok_allow.host=office\.axolotl\.cloud
     --o:home_mode.enable=false
