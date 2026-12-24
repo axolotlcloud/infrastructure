@@ -1,5 +1,5 @@
 # jita-web reads its secrets from a projected volume: the client ID that
-# entra/clusterpolicy.yaml generates, the Entra client secret from Crossplane,
+# entra/generatingpolicy.yaml generates, the Entra client secret from Crossplane,
 # the sealed session keys, and the optional sealed Discord webhook URL.
 #
 # Runs one replica per node. Sessions live in sealed cookies, so replicas are

@@ -1,0 +1,38 @@
+# Publishes jita-web's Entra client ID for web.config.yaml's clientIDFile.
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: jita-web
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+    orphanDownstreamOnPolicyDelete:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - serviceprincipals.azuread.upbound.io
+      apiVersions:
+      - v1beta2
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - principals
+      - principals/status
+      resourceNames:
+      - jita-web
+  generate:
+  - template:
+      interpolate: cel
+      value: |
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: jita-web-client-id
+          namespace: jita-system
+        data:
+          client-id: (( object.status.atProvider.applicationId ))
