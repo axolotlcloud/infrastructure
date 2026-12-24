@@ -1,6 +1,6 @@
 # Talos maintenance runbook (devbox agents)
 
-This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.4.1`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
+This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.5.1`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
 
 `kubectl` on `devbox` is read-only. Every mutating Kubernetes or Talos action requires a time-limited `jita` grant approved by the user.
 
@@ -14,7 +14,7 @@ Axolotl Cloud runs three hyperconverged bare-metal control-plane nodes (`allowSc
 | `axolotl-1` | `10.0.10.11` | Control plane, etcd, Ceph OSDs |
 | `axolotl-2` | `10.0.10.12` | Control plane, etcd, Ceph OSDs |
 
-- **Current baseline:** Talos `v1.10.9`, Kubernetes `v1.33.2`, Secure Boot (`systemd-boot` UKIs), TPM2-bound LUKS2 encryption on `STATE` and `EPHEMERAL`, CNI `none` (Cilium), and `kube-proxy` disabled.
+- **Current baseline:** Talos `v1.11.6`, Kubernetes `v1.33.2`, etcd `v3.6.18` (pinned by `cluster.etcd.image` in `talos/controlplane-patch-x.yaml`), Secure Boot (`systemd-boot` UKIs), TPM2-bound LUKS2 encryption on `STATE` and `EPHEMERAL`, CNI `none` (Cilium), and `kube-proxy` disabled.
 - **Pinned Image Factory schematic:** `factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:<tag>`.
 - **Talos provider two-tier boundary:**
   - **Tier 1 (`mode: cert`):** Mints short-lived Ed25519 client certificates signed by `jita-system/jita-talos-ca` for `os:reader`, delivered via `Secret` into namespace `devbox` (`--talos-credential-namespaces=devbox`). The provider rejects `os:impersonator`, `os:etcd:backup`, and `os:operator` on every grant, and `os:admin` on every grant except `talos-break-glass` (section 2.9). `target: Required` only sets client defaults (`Default node (cluster-wide)`), not a single-node security boundary, because Talos `apid` forwards RPCs across nodes.
@@ -24,8 +24,9 @@ Axolotl Cloud runs three hyperconverged bare-metal control-plane nodes (`allowSc
 
 ### Operational prerequisites and current limits
 
-- **Talos OS server CA (`ca.crt`):** `kubernetes/projects/core/jita/talos-ca.sealedsecret.yaml` currently seals only `tls.crt` and `tls.key` (the dedicated jita client signing CA). Before running Stage 1 or any Talos operation, a maintainer must merge the public Talos OS root CA (`ca.crt`, which signs `apid`'s server certificates) into `jita-system/jita-talos-ca` (or configure `config.serverCA` on the Talos grants) so `talosctl` and `jita-talos-provider` can verify `apid`'s TLS chain.
-- **New bootstrap objects:** Live `UpgradeK8s` syncs only bootstrap objects that already exist. If a Talos version renders a new one (for example, Talos 1.14's `system:talos-nodes`), the run stops before any change and a maintainer creates it.
+- **Talos OS server CA (`ca.crt`):** `jita-system/jita-talos-ca` (`kubernetes/projects/core/jita/talos-ca.sealedsecret.yaml`) holds the public Talos OS root CA (`ca.crt`) next to the jita client signing CA (`tls.crt`, `tls.key`), so `talosctl` and `jita-talos-provider` verify `apid`'s TLS chain.
+- **New bootstrap objects:** Live `UpgradeK8s` syncs only bootstrap objects that already exist. If a Talos version renders a new one, the run stops before any change and a maintainer creates it. Talos 1.11.6 renders `system:talos-nodes` and created its ClusterRole and ClusterRoleBinding when the first node booted it, so that one already exists.
+- **Sensitive namespaces:** Of the namespaces this runbook touches, `rook-ceph`, `loki`, `grafana`, and `argocd` are labeled `jita.axolotl.cloud/sensitive`. `pod-exec`, `pod-operator`, and `cnpg-backup` don't reach them; `namespace-admin` does, with a fresh sign-in.
 
 ______________________________________________________________________
 
@@ -63,7 +64,7 @@ Verify all three nodes have `peeringState: established` (`cilium_bgp_control_pla
 
 ### 1.2 Talos and `etcd` via `talos-cluster-reader`
 
-Prometheus does not scrape `etcd` directly on Axolotl Cloud, so `etcd` peer health must be checked through Talos `os:reader`:
+Prometheus scrapes `etcd` metrics on `:2381` (`up{job="etcd"}`, `etcd_server_version`, `etcd_cluster_version`, and `etcd_server_is_leader`), but membership, alarms, and storage versions come from Talos `os:reader`:
 
 ```sh
 jita run --allow-credential-env=TALOSCONFIG talos-cluster-reader 15m "Preflight Talos and etcd health checks" -- bash -euo pipefail -c '
@@ -80,7 +81,7 @@ Verify:
 
 - All three nodes report the expected Talos version and `Healthy` services (`apid`, `etcd`, `kubelet`, `machined`, `trustd`, `udevd`).
 - `etcd members` shows three voting members (`axolotl-0`, `axolotl-1`, `axolotl-2`), all `etcd status` outputs agree on the same leader and member list, and `etcd alarm list` returns no alarms.
-- Do not run `talosctl health` with `os:reader`. In Talos `v1.10`, `ClusterService/HealthCheck` forwards the caller's role to `/machine.MachineService/Kubeconfig` and fails mid-stream with `PermissionDenied` without `os:admin`.
+- Do not run `talosctl health` with `os:reader`. In Talos `v1.10` (not yet rechecked on `v1.11`), `ClusterService/HealthCheck` forwards the caller's role to `/machine.MachineService/Kubeconfig` and fails mid-stream with `PermissionDenied` without `os:admin`.
 
 ### 1.3 Ceph health
 
@@ -122,7 +123,7 @@ Verify:
 
 - All six clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) show `INSTANCES=1`, `READY=1`, `STATUS=Cluster in healthy state`, and `ContinuousArchiving=True` (inspect with `kubectl get clusters.postgresql.cnpg.io -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"\t"}{.status.conditions[?(@.type=="ContinuousArchiving")].status}{"\n"}{end}'`).
 - Recent scheduled backups are `completed`.
-- Record which node currently hosts each `postgres-1` primary pod.
+- Record which node currently hosts each `postgres-1` primary pod. Together with the `etcd` leader and the `devbox` host, this sets the node order (section 2.4).
 
 ### 1.5 Argo CD
 
@@ -189,11 +190,10 @@ Check `jita grants` before starting to confirm catalog availability. All grants 
 
 | Grant                  | Provider               | Target                           | Default / Max | Approver tier     | Purpose                                                                                       |
 | ---------------------- | ---------------------- | -------------------------------- | ------------- | ----------------- | --------------------------------------------------------------------------------------------- |
-| `pod-exec`             | `kubernetes`           | Namespace (`rook-ceph`)          | `30m` / `2h`  | `approvers`       | Run `ceph` commands in `deploy/rook-ceph-tools`                                               |
-| `pod-operator`         | `kubernetes`           | Namespace (everyday)             | `30m` / `4h`  | `approvers`       | Delete CNPG `postgres-1` pods before drain; restart black-holed pods                          |
+| `pod-operator`         | `kubernetes`           | Namespace (everyday)             | `30m` / `4h`  | `approvers`       | Delete CNPG `postgres-1` pods in app namespaces; restart black-holed pods                     |
 | `cnpg-backup`          | `kubernetes`           | Namespace (everyday)             | `15m` / `1h`  | `approvers`       | Create manual CNPG `Backup` objects                                                           |
 | `devbox-migrate`       | `kubernetes`           | Namespace (`devbox` only)        | `15m` / `1h`  | `approvers`       | Create `VirtualMachineInstanceMigration` for `vmi/devbox` only                                |
-| `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`) | `1h` / `4h`   | `admin-approvers` | Restart pods in `sensitive` namespaces (e.g., `argocd`)                                       |
+| `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`) | `1h` / `4h`   | `admin-approvers` | `ceph` commands in `rook-ceph`, the `grafana` CNPG primary, pod restarts in `sensitive` ones  |
 | `node-maintainer`      | `kubernetes`           | None                             | `30m` / `2h`  | `admin-approvers` | `kubectl cordon`, `kubectl drain`, and `kubectl uncordon` (uses `pods/eviction`, honors PDBs) |
 | `talos-cluster-reader` | `talos` (`cert`)       | None                             | `15m` / `30m` | `approvers`       | `os:reader` diagnostics (`version`, `services`, `etcd status/members`, `dmesg`)               |
 | `talos-etcd-snapshot`  | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Controller-managed single-node `EtcdSnapshot`                                                 |
@@ -202,9 +202,11 @@ Check `jita grants` before starting to confirm catalog availability. All grants 
 | `talos-upgrade-k8s`    | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed `UpgradeK8s`: control plane, kubelets, then bootstrap manifests (CoreDNS)  |
 | `talos-rollback`       | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `1h`  | `admin-approvers` | Controller-managed single-node `Rollback` to the Talos version before an `UpgradeOS`          |
 | `talos-clear-fence`    | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Human-approved `ClearFence` to release a held dispatch fence                                  |
-| `talos-break-glass`    | `talos` (`cert`)       | None                             | `10m` / `15m` | `admin-approvers` | Incident-only `os:admin` certificate (section 2.9)                                            |
+| `talos-break-glass`    | `talos` (`cert`)       | None                             | `10m` / `15m` | `admin-approvers` | `os:admin` certificate for incidents (section 2.9) and `etcd` pins (section 2.10)             |
 
-`admin-approvers` requires a fresh Entra ID sign-in (`auth_time` within 5 minutes).
+`admin-approvers` requires a fresh Entra ID sign-in (`auth_time` within 5 minutes). One sign-in covers every request approved within those 5 minutes, so file the requests a step needs together (for example, a node's `talos-break-glass`, `node-maintainer`, and `namespace-admin` requests) and let the user approve them in one sitting.
+
+A request that isn't approved within 1 hour expires. Each step in this runbook leaves the cluster in a safe state while it waits, including a mixed-version cluster in the middle of a pass, so request the step again when the user is ready. If the same step expires twice, stop and reschedule with the user instead of requesting it in a loop.
 
 ### Tier 2 `TalosUpgrade` request pattern
 
@@ -328,15 +330,15 @@ Wait for the `VirtualMachineInstanceMigration` to reach `Succeeded`, and verify 
 
 #### Step 2: Ceph maintenance prep
 
-Turn off the Ceph balancer and set `noout`. Leaving the balancer on during a node reboot caused ~300 GiB of reshuffling in prior maintenance, and Rook's per-host `noout` expires after `osdMaintenanceTimeout: 30` minutes.
+Turn off the Ceph balancer and set `noout`. Leaving the balancer on during a node reboot caused ~300 GiB of reshuffling in prior maintenance, and Rook's per-host `noout` expires after `osdMaintenanceTimeout: 30` minutes. In a rolling pass (sections 2.4 and 2.10), do this once before the first node and keep both for the whole pass.
 
-- **Grant:** `pod-exec`
+- **Grant:** `namespace-admin` (`rook-ceph` is `sensitive`)
 - **Target:** `rook-ceph`
 - **Duration:** `15m`
 - **Reason:** `"Disable Ceph balancer and set noout before rebooting <NODE>"`
 
 ```sh
-jita run pod-exec rook-ceph 15m \
+jita run namespace-admin rook-ceph 15m \
   "Disable Ceph balancer and set noout before rebooting ${NODE}" -- \
   bash -euo pipefail -c '
     kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph status
@@ -347,35 +349,33 @@ jita run pod-exec rook-ceph 15m \
 
 #### Step 3: Cordon, delete CNPG primaries on `NODE`, and drain
 
-All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run single-instance primaries with a `PodDisruptionBudget` (`minAvailable: 1`, `ALLOWED DISRUPTIONS: 0`) that blocks `kubectl drain`. None of those namespaces are `protected` or `sensitive`, so `pod-operator` covers them.
+All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run single-instance primaries with a `PodDisruptionBudget` (`minAvailable: 1`, `ALLOWED DISRUPTIONS: 0`) that blocks `kubectl drain`. `pod-operator` covers five of them; `grafana` is `sensitive` and needs `namespace-admin`.
 
-1. Request `node-maintainer` and cordon `NODE`:
+1. Request `node-maintainer` and cordon `NODE`. In a rolling pass where at least one other node is already upgraded and `NODE` has CNPG primaries, also cordon the other nodes that haven't been upgraded yet (`PENDING_NODES`), so the primaries restart on an upgraded node instead of moving again later. Otherwise leave `PENDING_NODES` empty: on the first node of a pass, cordoning them would leave no node to schedule on, which is one reason to pick a first node with no primaries.
    - **Grant:** `node-maintainer`
-   - **Duration:** `30m`
-   - **Reason:** `"Cordon and drain <NODE> before reboot"`
+   - **Duration:** `1h` (long enough to also cover the uncordon in Step 5)
+   - **Reason:** `"Cordon <NODE> (and <PENDING_NODES> while CNPG primaries move), drain <NODE> before reboot, then uncordon"`
    ```sh
-   jita request node-maintainer 30m "Cordon and drain ${NODE} before reboot"
-   kubectl cordon "${NODE}"
+   jita request node-maintainer 1h \
+     "Cordon ${NODE} (and ${PENDING_NODES} while CNPG primaries move), drain ${NODE} before reboot, then uncordon"
+   kubectl cordon "${NODE}" ${PENDING_NODES}
    ```
-2. Find any CNPG primary pods scheduled on `NODE`:
+2. Delete every CNPG primary on `NODE` in parallel, one request per namespace. Each deletion is a database outage of about a minute; deleting them one at a time took an hour of approvals during the Talos 1.11 pass.
    ```sh
-   kubectl get pods -A -l cnpg.io/instanceRole=primary --field-selector "spec.nodeName=${NODE}" -o custom-columns='NS:.metadata.namespace,POD:.metadata.name' --no-headers
+   for ns in $(kubectl get pods -A -l cnpg.io/instanceRole=primary --field-selector "spec.nodeName=${NODE}" -o jsonpath='{.items[*].metadata.namespace}'); do
+     grant=pod-operator
+     [ "$(kubectl get namespace "$ns" -o jsonpath='{.metadata.labels.jita\.axolotl\.cloud/sensitive}')" = true ] && grant=namespace-admin
+     jita run "$grant" "$ns" 15m "Delete single-instance CNPG primary on ${NODE} before drain" -- \
+       kubectl -n "$ns" delete pod postgres-1 --wait=false &
+   done
+   wait
    ```
-   For each namespace returned, delete its `postgres-1` pod with `pod-operator` and wait for the replacement pod to reschedule on another node and reach `Cluster in healthy state`:
-   - **Grant:** `pod-operator`
-   - **Target:** `<cnpg-namespace>`
-   - **Duration:** `15m`
-   - **Reason:** `"Delete single-instance CNPG primary on <NODE> before drain"`
-   ```sh
-   jita run pod-operator <cnpg-namespace> 15m \
-     "Delete single-instance CNPG primary on ${NODE} before drain" -- \
-     kubectl -n <cnpg-namespace> delete pod postgres-1
-   ```
+   Wait until each replacement `postgres-1` runs `Ready` on an upgraded node and its cluster reports `Cluster in healthy state` (`kubectl get pods -A -l cnpg.io/instanceRole=primary -o wide` and `kubectl get clusters.postgresql.cnpg.io -A`), then uncordon the pending nodes: `if [ -n "${PENDING_NODES}" ]; then kubectl uncordon ${PENDING_NODES}; fi`.
 3. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Then run a normal drain using the active `node-maintainer` grant. Never pass `--disable-eviction`, because that bypasses Rook's OSD PDBs:
    ```sh
    kubectl drain "${NODE}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
    ```
-   Verify all non-DaemonSet pods have left `NODE`. Rook mon, OSD, crashcollector, and exporter pods use a hostname nodeSelector and stay `Pending` until uncordon, as may three-replica hard anti-affinity pods. Release `node-maintainer` with `jita release <request-name>`.
+   Verify all non-DaemonSet pods have left `NODE`. Rook mon, OSD, crashcollector, and exporter pods use a hostname nodeSelector and stay `Pending` until uncordon, as may three-replica hard anti-affinity pods. Keep `node-maintainer` for the uncordon in Step 5 if it has time left; otherwise release it with `jita release <request-name>`.
 
 #### Step 4: Reboot `NODE` via `TalosUpgrade`
 
@@ -413,7 +413,7 @@ Wait until `TalosUpgrade` reaches `Succeeded` (the controller verifies a new boo
 
 #### Step 5: Uncordon, verify, and restore Ceph
 
-1. Uncordon `NODE`:
+1. Uncordon `NODE`, with the Step 3 `node-maintainer` request if it's still active (then release it), or a new one:
    - **Grant:** `node-maintainer`
    - **Duration:** `15m`
    - **Reason:** `"Uncordon <NODE> after reboot"`
@@ -421,13 +421,13 @@ Wait until `TalosUpgrade` reaches `Succeeded` (the controller verifies a new boo
    jita run node-maintainer 15m "Uncordon ${NODE} after reboot" -- kubectl uncordon "${NODE}"
    ```
 2. Run the between-node checks in Section 3 (ambient mesh, BGP, CSI/Loki, 3-replica workloads, CNPG, Argo CD, and `etcd`).
-3. Unset Ceph `noout`, wait for 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs, run `ceph mgr fail` if RGW pods restarted on `NODE`, and re-enable the Ceph balancer (skip `ceph balancer on` only if another node is immediately next in a rolling pass):
-   - **Grant:** `pod-exec`
+3. Unset Ceph `noout`, wait for 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs, run `ceph mgr fail` if RGW pods restarted on `NODE`, and re-enable the Ceph balancer. In a rolling pass, do this only after the last node:
+   - **Grant:** `namespace-admin`
    - **Target:** `rook-ceph`
    - **Duration:** `15m`
    - **Reason:** `"Unset Ceph noout and re-enable balancer after <NODE> reboot"`
    ```sh
-   jita run pod-exec rook-ceph 15m \
+   jita run namespace-admin rook-ceph 15m \
      "Unset Ceph noout and re-enable balancer after ${NODE} reboot" -- \
      bash -euo pipefail -c '
        kubectl -n rook-ceph exec deploy/rook-ceph-tools -- ceph osd unset noout
@@ -443,20 +443,22 @@ ______________________________________________________________________
 Rules for rolling Talos OS upgrades:
 
 - Upgrade Talos OS and Kubernetes in separate passes. Finish all three nodes on the target Talos version and confirm full cluster health before starting `UpgradeK8s`.
-- Step at most one minor version at a time (e.g., `v1.10.x` to `v1.11.x`; enforced by `maxMinorStep: 1`). Confirm `talos/controlplane-patch-x.yaml` preserves `/etc/cri/conf.d/20-customization.part` (`device_ownership_from_security_context = true`) if machine configs are updated.
+- Step at most one minor version at a time (e.g., `v1.11.x` to `v1.12.x`; enforced by `maxMinorStep: 1`). Confirm `talos/controlplane-patch-x.yaml` preserves `/etc/cri/conf.d/20-customization.part` (`device_ownership_from_security_context = true`) if machine configs are updated.
 - Create one `TalosUpgrade` per node (`nodes: [<node>]`) so each node gets its own human approval and full drain, uncordon, Ceph, and ambient-mesh gate between nodes.
-- Order the nodes with the two non-`devbox` nodes first and `devbox`'s host node last (live-migrating `devbox` off that node before cordoning it).
+- Keep `etcd` pinned (`cluster.etcd.image`) through an OS pass so the OS upgrade doesn't also change `etcd`, and move `etcd` in its own pass (section 2.10).
+- Choose the node order from `etcd` leadership, the `devbox` host, and CNPG primary placement (sections 1.2, 1.1, and 1.4). The first node is a canary: not the `etcd` leader, not the `devbox` host, and no CNPG primaries. The `devbox` host and the `etcd` leader go last. Recheck before each node, because leadership and primaries move during a pass.
+- Keep `noout` set and the Ceph balancer off for the whole pass.
 
 #### Before the first node
 
 1. Complete Section 1 preflight checks.
 2. Take a fresh `EtcdSnapshot` (Section 2.2).
-3. Run Ceph prep once (`pod-exec` in `rook-ceph`, `15m`, `"Disable Ceph balancer and set noout before rolling Talos OS upgrade"`): `ceph balancer off` and `ceph osd set noout`.
+3. Run Ceph prep once (Section 2.3, Step 2; `"Disable Ceph balancer and set noout before rolling Talos OS upgrade"`): `ceph balancer off` and `ceph osd set noout`.
 
 #### Repeat for each node `NODE`
 
 1. If `vmi/devbox` is on `NODE`, live-migrate it off `NODE` first using `devbox-migrate` (Section 2.3, Step 1).
-2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` with `node-maintainer` (`30m`, `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`), delete any CNPG `postgres-1` pods on `NODE` with `pod-operator` (`15m` per affected namespace), drain `NODE` without `--disable-eviction`, and release `node-maintainer`.
+2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` (and the nodes not yet upgraded, if an upgraded node can take the primaries), delete the CNPG primaries on `NODE` in parallel, uncordon any nodes cordoned for that, and drain `NODE` without `--disable-eviction` (Section 2.3, Step 3; reason `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`).
    - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining avoids hanging on single-instance CNPG PDBs.
 3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, and etcd quorum):
    - **Grant:** `talos-upgrade-os`
@@ -491,17 +493,16 @@ Rules for rolling Talos OS upgrades:
      "Upgrade Talos OS on ${NODE} to ${TARGET_TAG}"
    ```
    Wait until `status.phase == Succeeded` (and record `${TU_NAME}` in `/home`), then run `jita release <request-name>`.
-4. Uncordon `NODE` with `node-maintainer`:
+4. Uncordon `NODE`. If the `node-maintainer` grant from Step 2 is still active, run `kubectl uncordon "${NODE}"` and then `jita release <request-name>`. Otherwise request a short one:
    ```sh
    jita run node-maintainer 15m "Uncordon ${NODE} after Talos upgrade to ${TARGET_TAG}" -- \
      kubectl uncordon "${NODE}"
    ```
-5. Unset Ceph `noout` (`pod-exec` in `rook-ceph`, `15m`, `"Unset Ceph noout after <NODE> Talos upgrade"`), run `ceph mgr fail` if RGW pods restarted on `NODE`, and complete every between-node gate in Section 3 (including 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs).
-6. If another node remains, re-set `ceph osd set noout` (`pod-exec` in `rook-ceph`, `15m`, `"Set Ceph noout before upgrading next node"`) and continue to the next node.
+5. Complete every between-node gate in Section 3, with `noout` still set (including 100% `active+clean` PGs and zero `rook-ceph-osd-host-*` PDBs), and confirm `etcd_server_version` still shows the pinned version on all three members. If RGW pods restarted on `NODE`, run `ceph mgr fail` (`namespace-admin` in `rook-ceph`, `15m`).
 
 #### After the final node
 
-- Request `pod-exec` in `rook-ceph` (`15m`, `"Re-enable Ceph balancer and confirm final health after Talos OS upgrade"`), confirm `noout` is unset, run `ceph balancer on`, and confirm `ceph status` shows `HEALTH_OK`.
+- Request `namespace-admin` in `rook-ceph` (`15m`, `"Unset Ceph noout, re-enable the balancer, and confirm final health after Talos OS upgrade"`), run `ceph osd unset noout`, wait for 100% `active+clean` PGs, run `ceph balancer on`, and confirm `ceph status` shows `HEALTH_OK`.
 - Verify all three nodes show `<TARGET_TAG>` in `kubectl get nodes -o wide`, all Argo CD apps are `Synced`/`Healthy`, and `curl --cacert /etc/ssl/certs/ca-certificates.crt https://axolotl.cloud` returns `200`.
 
 ______________________________________________________________________
@@ -597,7 +598,7 @@ Run post-upgrade checks:
 
 - `kubectl get nodes -o wide` (all three `Ready` on `<TARGET_K8S_VERSION>`), `/readyz?verbose`, `kubectl get csr` (0 `Pending`), `kubectl logs` on all three nodes.
 - `os:reader` check (`talosctl services`, `etcd status`, `etcd members`).
-- Argo CD (`applications.argoproj.io` all `Synced`/`Healthy`), CNPG (all 6 healthy + `ContinuousArchiving=True`; if a nightly backup failed during the window, request `cnpg-backup` in that app namespace for `15m` and create a manual `Backup` CR with `spec.cluster.name: postgres`), Ceph (`HEALTH_OK`, 100% PGs `active+clean`), Cilium BGP (`3/3` established), and `vmi/devbox` `Running`.
+- Argo CD (`applications.argoproj.io` all `Synced`/`Healthy`), CNPG (all 6 healthy + `ContinuousArchiving=True`; if a nightly backup failed during the window, request `cnpg-backup` in that app namespace for `15m` (`namespace-admin` for `grafana`, which is `sensitive`) and create a manual `Backup` CR with `spec.cluster.name: postgres`), Ceph (`HEALTH_OK`, 100% PGs `active+clean`), Cilium BGP (`3/3` established), and `vmi/devbox` `Running`.
 
 ______________________________________________________________________
 
@@ -708,7 +709,7 @@ ______________________________________________________________________
 
 ### 2.9 Break-glass (`talos-break-glass`)
 
-Use break-glass only for an incident that the Tier 2 operations, `talos-cluster-reader`, and `node-maintainer` can't handle, such as a node that won't rejoin etcd. Never use it for routine work or to skip a step in this runbook.
+Use break-glass only for an incident that the Tier 2 operations, `talos-cluster-reader`, and `node-maintainer` can't handle, such as a node that won't rejoin etcd. Never use it for routine work or to skip a step in this runbook. The one planned use is staging an `etcd` image pin (section 2.10), which no Tier 2 operation covers; the user authorizes each one.
 
 - **Grant:** `talos-break-glass`, no target, at most `15m`. Ask for the shortest time that fits.
 - **Reason:** the incident, the node, and the exact `talosctl` commands you plan to run.
@@ -723,6 +724,117 @@ The certificate carries `os:admin` and works on every node, whatever endpoint yo
 
 ______________________________________________________________________
 
+### 2.10 etcd minor version upgrade
+
+Talos runs the `etcd` image its own version defaults to unless `cluster.etcd.image` is set. Axolotl Cloud pins that image in `talos/controlplane-patch-x.yaml` and moves `etcd` in its own pass, one node at a time, apart from Talos OS and Kubernetes upgrades. The Talos default can be older than the release already running: Talos 1.11.6 defaults to `etcd` 3.6.5, which lacks fixes that 3.5.37 already had, so the move to 3.6 pinned 3.6.18. Read the `etcd` upgrade guide for the target minor version first; for 3.6, every 3.5 member must already run 3.5.32 or later.
+
+#### How the change takes effect
+
+`cluster.etcd.image` applies without a reboot (`--mode=no-reboot`): the saved config and `talosctl get etcdspec` change at once, but the running `etcd` keeps its old image. The new image starts only when the node reboots. Stage the pin on each node just before that node's reboot, never on all three up front, because an unplanned reboot of a staged node would start the new version out of order.
+
+While versions are mixed, the cluster runs at the lowest version. For 3.5 to 3.6:
+
+| After rebooting | `etcd_server_version` | `etcd_cluster_version == 1` | `STORAGE` in `etcd status` |
+| --------------- | --------------------- | --------------------------- | -------------------------- |
+| First node      | 3.6 on 1, 3.5 on 2    | `3.5` on all three          | `3.5.0` on all three       |
+| Second node     | 3.6 on 2, 3.5 on 1    | `3.5` on all three          | `3.5.0` on all three       |
+| Third node      | 3.6 on all three      | `3.6` within minutes        | `3.6.0` on all three       |
+
+`STORAGE 3.6.0` on any member before the third reboot means storage schema detection failed (Talos reports the binary's `major.minor.0` when `etcd` reports nothing). Stop.
+
+Until the third reboot, a member can go back to the old binary: re-pin the old image on it and reboot it the same way. The third reboot is the point of no return for old binaries: the cluster version moves up, and an old binary can no longer join. After it, the options in order are:
+
+1. Fix forward on the new version, or move to another patch of it.
+2. While the cluster is healthy, take a fresh snapshot, then use etcd's [official downgrade](https://etcd.io/docs/v3.6/downgrades/downgrade_3_6/), which Talos 1.11 exposes: `talosctl -n <leader IP> etcd downgrade validate 3.5`, then `talosctl -n <leader IP> etcd downgrade enable 3.5`. Wait until `etcd status` shows storage 3.5 on every member, then re-pin the old image and reboot one node at a time as above. `talosctl -n <leader IP> etcd downgrade cancel` reverts while any member still runs the new version; members already rebooted onto the old version then go back to the new image the same way. It needs a healthy cluster, so it can't rescue a failed member, and jita has no operation for it.
+3. Restore a snapshot, as a maintainer, for disasters only. Talos disaster recovery resets `EPHEMERAL` on the control-plane nodes, which also destroys their Ceph mon stores, and it loses every Kubernetes write since the snapshot.
+
+Get the user's explicit go before the third reboot.
+
+#### Before the first node
+
+1. Open a PR that changes `cluster.etcd.image` in `talos/controlplane-patch-x.yaml`, and merge it before staging any node. `talos/` changes don't deploy on merge, but once a member runs the new version, a config generated from Git must never put a member back on the old one.
+2. Complete Section 1, and choose the node order as in section 2.4 (canary first; the `devbox` host and the `etcd` leader last).
+3. Take a jita `EtcdSnapshot` from the leader (Section 2.2), and ask a maintainer for an off-cluster snapshot (`talosctl -n <leader IP> etcd snapshot <file>`). The jita copy is stored on Ceph in the same cluster.
+4. Turn off the Ceph balancer and set `noout` (Section 2.3, Step 2). Keep both for the whole pass.
+5. Download a `talosctl` that matches the nodes' Talos version. A newer client re-encodes the machine config, so its `patch --dry-run` can show changes that have nothing to do with the pin.
+   ```sh
+   TALOS_VERSION=v1.11.6
+   URL="https://github.com/siderolabs/talos/releases/download/${TALOS_VERSION}"
+   mkdir -p ~/bin
+   curl -fsSLo ~/bin/talosctl-${TALOS_VERSION} "${URL}/talosctl-linux-amd64"
+   curl -fsSL "${URL}/sha256sum.txt" | grep ' talosctl-linux-amd64$'
+   sha256sum ~/bin/talosctl-${TALOS_VERSION}   # must match the line above
+   chmod +x ~/bin/talosctl-${TALOS_VERSION}
+   ```
+
+#### Repeat for each node `NODE`
+
+1. Stage the pin with `talos-break-glass`. The script pre-pulls the image, so the reboot doesn't depend on the registry, then applies the patch only if the dry run changes nothing but the image line and needs no reboot. It checks each `talosctl` exit status directly: with `pipefail`, a filter such as `talosctl image pull ... | grep -v WARNING` fails when `talosctl` succeeds silently.
+   ```sh
+   NODE=axolotl-1 NODE_IP=10.0.10.11
+   ETCD_IMAGE=gcr.io/etcd-development/etcd:v3.6.18
+   TALOSCTL=~/bin/talosctl-v1.11.6
+   jita run talos-break-glass 10m \
+     "Stage the etcd pin on ${NODE} (${NODE_IP}): image pull ${ETCD_IMAGE}, then patch machineconfig --mode=no-reboot (dry run first), changing only cluster.etcd.image" -- \
+     bash -uo pipefail -c '
+       ip=$1 img=$2 talosctl=$3
+       tc() { "$talosctl" --talosconfig "$JITA_CREDENTIAL_FILE" -e "$ip" -n "$ip" "$@"; }
+       patch=$(mktemp)
+       cleanup() { rm -f "$patch"; }
+       trap cleanup EXIT
+       printf "cluster:\n  etcd:\n    image: %s\n" "$img" > "$patch"
+       tc image pull --namespace system "$img" || { echo "image pull failed"; exit 1; }
+       tc image list --namespace system | grep etcd
+       out=$(tc patch machineconfig --patch @"$patch" --mode=no-reboot --dry-run 2>&1) || { echo "$out"; echo "dry run failed"; exit 1; }
+       echo "$out"
+       other=$(echo "$out" | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)" | grep -vE "^[+-][[:space:]]+image: gcr\.io/etcd-development/etcd:")
+       if [ -n "$other" ] || ! echo "$out" | grep -q "without a reboot" || ! echo "$out" | grep "^+" | grep -qF "image: $img"; then
+         echo "dry run changes more than the etcd image or needs a reboot; not applying"; exit 1
+       fi
+       tc patch machineconfig --patch @"$patch" --mode=no-reboot || { echo "patch failed"; exit 1; }
+       tc get etcdspec -o jsonpath="{.spec.image}"
+       tc etcd status
+     ' _ "$NODE_IP" "$ETCD_IMAGE" "$TALOSCTL"
+   ```
+   `etcdspec` must show the new image while `etcd status` still shows the old `PROTOCOL` on `NODE`. If `NODE` is the `etcd` leader, add `tc etcd forfeit-leadership` at the end of the script (and to the reason), or ask a maintainer to run it.
+2. Migrate `devbox` if it's on `NODE`, then cordon, delete the CNPG primaries, and drain (Section 2.3, Steps 1 and 3).
+3. Create the `Reboot` `TalosUpgrade` and request `talos-reboot` (Section 2.3, Step 4, `mode: default`). Before the user approves it, check with `talos-cluster-reader` that `etcd status` shows three healthy voters agreeing on a leader other than `NODE`, and no alarms. Before the second reboot, another member must still run the old version. Before the third, `NODE` must be the only member on the old version and `etcd_cluster_version` must still report the old minor.
+4. Verify `etcd` after the reboot. In Prometheus, the old `etcd_server_version` series for `NODE` lingers for a few minutes after the restart. Leader changes should stop once `NODE` is back; repeated elections are a stop.
+   ```sh
+   prom() {
+     kubectl get --raw "/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')" |
+       jq -r '.data.result[] | [.metric.instance, .metric.server_version // .metric.cluster_version // "", .value[1]] | @tsv'
+   }
+   prom 'etcd_server_version'
+   prom 'etcd_cluster_version == 1'
+   prom 'etcd_server_is_leader == 1'
+   prom 'up{job="etcd"}'
+   prom 'increase(etcd_server_leader_changes_seen_total[15m])'
+
+   jita run --allow-credential-env=TALOSCONFIG talos-cluster-reader 15m "Verify etcd on ${NODE} after its reboot" -- \
+     bash -euo pipefail -c '
+       talosctl -n "$1" logs etcd | grep "\"starting an etcd server\"" | tail -n 1 | grep -o "\"etcd-version\":\"[^\"]*\""
+       talosctl -n "$1" logs etcd | grep "initial corruption checking passed" | tail -n 1
+       talosctl -n "$1" logs etcd | grep -E "Failed to detect storage schema|cannot downgrade|\"level\":\"(panic|fatal)\"" || echo "no fatal etcd log lines"
+       talosctl -n 10.0.10.10,10.0.10.11,10.0.10.12 etcd status
+       talosctl -n 10.0.10.10 etcd members
+       talosctl -n 10.0.10.10,10.0.10.11,10.0.10.12 etcd alarm list
+     ' _ "$NODE_IP"
+   ```
+   Require the new version in the log banner and in `PROTOCOL` for `NODE`, the versions in the table above, the same three member IDs as voters, and no alarms.
+5. Uncordon `NODE` and complete the Section 3 gates with `noout` still set. Wait for the `EtcdMemberDown` alert from the reboot to resolve.
+
+#### After the last node
+
+1. Confirm `PROTOCOL` and `STORAGE` show the new version on all three members (`3.6.18` and `3.6.0` for the move to 3.6), and that `etcd_cluster_version == 1` reports the new minor version on all three.
+2. Unset `noout` and turn the balancer back on (Section 2.3, Step 5).
+3. Take a jita `EtcdSnapshot` and ask a maintainer for an off-cluster snapshot.
+4. Update the baseline at the top of this runbook.
+
+Right after a control-plane node reboots, a `jita request` can fail admission with `failed to find resource referenced by paramKind` for `AccessCatalog` while the API server starts. Retry after a minute.
+
+______________________________________________________________________
+
 ## 3. Between-node checks and stop conditions
 
 ### Between-node verification gates
@@ -733,16 +845,16 @@ Every gate below must pass after uncordoning a node before starting the next nod
 2. **Talos and `etcd` (`os:reader`):** `talosctl version` matches expected versions, `talosctl services` is healthy on all three nodes, `talosctl etcd status` and `etcd members` show `3/3` healthy voting members with one agreed leader, and `etcd alarm list` is empty.
 3. **Ambient mesh enrollment:**
    - `kubectl -n istio-system logs <istio-cni-node-on-rebooted-node>` has zero pods with `does not appear to have any assigned IPs` and no later `name=<pod>` enrollment line.
-   - `kubectl -n istio-system logs <ztunnel> --since=3m` across all three nodes has zero `:15008` `Connection refused` errors to live pod IPs.
-   - If any pods are black-holed, delete them in this order (never remove any namespace from the ambient mesh): OSDs (wait for `9` up) -> active `rook-ceph-mgr` -> `rook-ceph-mon` pods one at a time (wait for quorum `a,b,c` between each) -> RGWs -> remaining pods -> `ceph mgr fail`. Use `pod-operator` for everyday namespaces (`rook-ceph`, `loki`, apps) and `namespace-admin` for `sensitive` namespaces (e.g., `argocd` for `argocd-redis-ha-server-*`).
+   - `kubectl -n istio-system logs <ztunnel> --since=3m` across all three nodes has zero `:15008` `Connection refused` errors to live pod IPs. Right after a reboot, expect a burst of refusals while the `argocd-redis-ha-server` pods start; it stops within a minute. Refusals that continue past that are the black-hole case below.
+   - If any pods are black-holed, delete them in this order (never remove any namespace from the ambient mesh): OSDs (wait for `9` up) -> active `rook-ceph-mgr` -> `rook-ceph-mon` pods one at a time (wait for quorum `a,b,c` between each) -> RGWs -> remaining pods -> `ceph mgr fail`. Use `namespace-admin` for `sensitive` namespaces (`rook-ceph`, `loki`, `grafana`, and `argocd`, e.g., `argocd-redis-ha-server-*`) and `pod-operator` for app namespaces.
 4. **CSI and Loki knock-on checks:**
-   - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `csi-cephfsplugin` pod with `pod-operator` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
-   - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `pod-operator` in `loki`.)
+   - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's `csi-cephfsplugin` pod with `namespace-admin` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
+   - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `namespace-admin` in `loki`.)
 5. **Cilium BGP:** `kubectl get ciliumbgpnodeconfigs` shows `peeringState: established` and `5` advertised routes on all three nodes; Prometheus `cilium_bgp_control_plane_session_state == 1` across three series.
 6. **Workloads and hard anti-affinity convergence:** Zero `Pending` pods cluster-wide. All three-replica hard anti-affinity workloads (`argocd-redis-ha-server`, `argocd-redis-ha-haproxy`, `loki-backend`, `loki-write`, `loki-read`, `rook-ceph-rgw-axolotl-object-store-a`, `rook-ceph-rgw-axolotl-private-object-store-a`, and `coredns-internal`) are back to `3/3` `Ready`. Core control planes (`istiod`, `axolotl`, `axolotl-internal`, `kyverno-admission-controller`, `jita-controller`, `jita-web`) and single-replica `jita-talos-provider` are all `Ready`.
 7. **CNPG and Argo CD:** All six CNPG clusters show `1/1`, `Cluster in healthy state`, and `ContinuousArchiving=True`. All Argo CD `applications.argoproj.io` are `Synced` and `Healthy`.
-8. **Ceph full recovery (after unsetting `noout`):**
-   - `ceph status` and Prometheus show `HEALTH_OK` (`ceph_health_status == 0`), `9/9` OSDs up and in, `3/3` mons in quorum, and **100% of PGs `active+clean`** (`sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`).
+8. **Ceph full recovery:**
+   - `ceph status` and Prometheus show `HEALTH_OK` (`ceph_health_status == 0`), or `HEALTH_WARN` for the `noout` flag alone while a rolling pass keeps it set, `9/9` OSDs up and in, `3/3` mons in quorum, and **100% of PGs `active+clean`** (`sum(ceph_pg_total - ceph_pg_clean) == 0`, `sum(ceph_pg_total - ceph_pg_active) == 0`).
    - `kubectl -n rook-ceph get pdb` shows **zero `rook-ceph-osd-host-*` PDBs**. `HEALTH_OK` alone is not enough to proceed.
    - If RGW pods restarted on the rebooted node, check active `rook-ceph-mgr` logs for `RGW REST API cannot be reached`; run `ceph mgr fail` in `rook-ceph-tools` and verify in-mesh HTTP `200` to RGW pod IPs on `:8080` and `https://s3.axolotl.cloud` from `rook-ceph-tools`.
 9. **`devbox` VM health (if migrated):** `vmi/devbox` is `Running`, `Ready=True`, `LiveMigratable=True`, `AgentConnected=True`, on its new node.
@@ -766,7 +878,9 @@ ______________________________________________________________________
 
 ## 4. Staged first-run tests
 
-Run these tests **in order** with a maintainer reachable at a workstation for out-of-band recovery, after the public Talos OS server CA (`ca.crt`) has been added to `jita-system/jita-talos-ca`. Complete Section 1 preflight checks before Stage 1, and do not advance to the next stage until every success criterion of the current stage passes.
+Run these tests **in order** with a maintainer reachable at a workstation for out-of-band recovery. Complete Section 1 preflight checks before Stage 1, and do not advance to the next stage until every success criterion of the current stage passes.
+
+Stages 1 to 4 have passed: the Talos `v1.11.6` pass ran `os:reader`, `EtcdSnapshot`, and `UpgradeOS` on all three nodes, and the `etcd` 3.6 pass ran `Reboot` on all three. Stage 5 hasn't run yet.
 
 For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `kubectl -n devbox get vmi devbox -o jsonpath='{.status.nodeName}'`, e.g., `axolotl-2`).
 
@@ -794,7 +908,7 @@ For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `k
 
 ### Stage 3: Single-node reboot (`Reboot`)
 
-- **Objective:** Verify the full maintenance sequence on one non-`devbox` node: Ceph prep, `node-maintainer` cordon/drain, `pod-operator` CNPG primary deletion, Tier 2 `Reboot`, boot-ID rotation proof on the same node identity, uncordon, ambient mesh verification, and Ceph recovery.
+- **Objective:** Verify the full maintenance sequence on one non-`devbox` node: Ceph prep, `node-maintainer` cordon/drain, CNPG primary deletion, Tier 2 `Reboot`, boot-ID rotation proof on the same node identity, uncordon, ambient mesh verification, and Ceph recovery.
 - **Procedure:** Follow Section 2.3 on the chosen non-`devbox` node with `mode: default` (or `mode: powercycle` to exercise full UEFI/POST reset and `allowPowercycle: true`).
 - **Success criteria:**
   - Any CNPG `postgres-1` pods on the target node rescheduled cleanly before drain, and `kubectl drain` succeeded without `--disable-eviction`.
@@ -806,10 +920,10 @@ For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `k
 
 - **Objective:** Verify `UpgradeOS` schematic allowlist enforcement, version-step checks, `Preserve: true`, Secure Boot UKI installation with previous UKI retention, unattended TPM2 LUKS2 unlock on the new version, and full node recovery.
 - **Procedure:**
-  1. Confirm the target Talos release tag above `v1.10.9` with the user (at most one minor version step, using the pinned Secure Boot schematic).
+  1. Confirm the target Talos release tag above the current version (`<FROM_VERSION>`) with the user (at most one minor version step, using the pinned Secure Boot schematic).
   2. Follow Section 2.4 for **one** non-`devbox` node only (use the Stage 2 snapshot if still fresh, otherwise take a new `EtcdSnapshot`). Record the `UpgradeOS` `TalosUpgrade` name (`${STAGE4_UPGRADE}`) under `/home`.
 - **Success criteria:**
-  - `TalosUpgrade` reaches `status.phase: Succeeded` with `status.nodes[0].fromVersion == v1.10.9`, `status.nodes[0].toVersion == <TARGET_TAG>`, a new boot ID on the same `nodeIdentity`, and the fence finalizer removed; `AccessRequest` ends in `Released`.
+  - `TalosUpgrade` reaches `status.phase: Succeeded` with `status.nodes[0].fromVersion == <FROM_VERSION>`, `status.nodes[0].toVersion == <TARGET_TAG>`, a new boot ID on the same `nodeIdentity`, and the fence finalizer removed; `AccessRequest` ends in `Released`.
   - `kubectl get nodes -o wide` and `os:reader` `talosctl version` confirm the target node is running `<TARGET_TAG>`.
   - The node unlocked its TPM2-encrypted disks and booted cleanly without console intervention.
   - All Section 3 between-node gates pass (including Ceph `HEALTH_OK`, 100% PGs `active+clean`, 0 `rook-ceph-osd-host-*` PDBs, `noout` unset, and `balancer on`).
@@ -819,6 +933,6 @@ For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `k
 - **Objective:** Verify boot lineage, pre-approval evidence, the Secure Boot rollback to the previous UKI, unattended TPM2 unlock on the previous version, and recovery.
 - **Procedure:** Follow section 2.6 on the Stage 4 node, targeting `${STAGE4_UPGRADE}`. Stage 4 must have run on jita `v0.4.0` or later.
 - **Success criteria:**
-  - `status.rollback` shows the node's identity, `<TARGET_TAG> -> v1.10.9`, healthy peers, and etcd quorum before approval.
-  - The `TalosUpgrade` reaches `Succeeded` with a new boot ID on the same `nodeIdentity`, the node runs `v1.10.9`, and the fence finalizer is removed.
+  - `status.rollback` shows the node's identity, `<TARGET_TAG> -> <FROM_VERSION>`, healthy peers, and etcd quorum before approval.
+  - The `TalosUpgrade` reaches `Succeeded` with a new boot ID on the same `nodeIdentity`, the node runs `<FROM_VERSION>`, and the fence finalizer is removed.
   - The node unlocked its disks without console intervention, and all section 3 gates pass.
