@@ -18,8 +18,20 @@
   };
 
   den.aspects.dennis.homeManager =
-    { pkgs, unstable, ... }:
+    {
+      pkgs,
+      lib,
+      unstable,
+      ...
+    }:
     let
+      # nixos-unstable still packages 2.1.347, which doesn't recognize the
+      # claude-opus-5-6 model added in 2.1.354. Override the nixpkgs package
+      # manifest to the newer release.
+      claude-code = unstable.claude-code.override {
+        manifest = lib.importJSON ./claude-code-manifest.json;
+      };
+
       # Copilot CLI's /login stores an OAuth token with the repo, gist, and
       # codespace scopes in plaintext (~/.copilot/config.json, as there's no
       # keychain here), where every agent could read it. Instead, Copilot gets
@@ -72,12 +84,12 @@
       home.packages =
         (with unstable; [
           antigravity-cli # agy
-          claude-code
           codex
           opencode
           pi-coding-agent
         ])
         ++ [
+          claude-code
           copilot
           copilot-login
         ];

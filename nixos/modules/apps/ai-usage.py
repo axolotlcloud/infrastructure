@@ -235,7 +235,7 @@ def fetch_claude(timeout: float) -> dict[str, Any]:
                 "Authorization": f"Bearer {token}",
                 "anthropic-beta": "oauth-2025-04-20",
                 "Accept": "application/json",
-                "User-Agent": "claude-code/2.1.332",
+                "User-Agent": "claude-code/2.1.354",
             },
             allowed_hosts=("api.anthropic.com",),
             timeout=timeout,
