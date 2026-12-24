@@ -3,7 +3,7 @@ kind: Kustomization
 
 resources:
 - ./kube-prometheus/build.yaml
-- ./alertmanager.config.yaml
+- ./alertmanagerconfig.yaml
 - ./argocd-metrics.servicemonitor.yaml
 - ./ciliumnetworkpolicy.yaml
 - ./discord.sealedsecret.yaml
