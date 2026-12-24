@@ -20,7 +20,7 @@ machine:
     - 10.0.10.1
   install:
     disk: /dev/nvme0n1
-    image: factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.10.9
+    image: factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.11.6
   # KubeVirt's and CDI's pods run as uid 107 and open raw block volumes (the
   # VMs' RBD disks); containerd only hands a block device to a non-root
   # container when it takes ownership from the pod's security context.
@@ -698,10 +698,10 @@ machine:
 cluster:
   allowSchedulingOnControlPlanes: true
   etcd:
-    # Talos 1.11 ships etcd 3.6, which requires every member to run 3.5.32 or
-    # later first. Keep this pin through the Talos 1.11 upgrade; once all three
-    # nodes run 1.11, remove it one node at a time. Unpinned 1.10 boots 3.5.26.
-    image: gcr.io/etcd-development/etcd:v3.5.37
+    # Talos 1.11 defaults to etcd 3.6.5, which lacks fixes 3.5.37 already has;
+    # 1.12 and 1.13 default to 3.6.14. Keep this pin until a Talos default
+    # reaches it. etcd only switches versions when a node reboots.
+    image: gcr.io/etcd-development/etcd:v3.6.18
     extraArgs:
       listen-metrics-urls: http://0.0.0.0:2381
   network:
