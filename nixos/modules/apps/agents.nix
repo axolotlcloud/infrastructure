@@ -15,6 +15,17 @@
     # Agents fetch prebuilt binaries (language servers, MCP servers, npx
     # tools) that expect a normal Linux loader.
     nixos.programs.nix-ld.enable = true;
+
+    # Claude Code's managed settings merge with ~/.claude/settings.json (arrays
+    # union), so it can keep writing model and theme there.
+    nixos.environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
+      permissions.allow = [
+        # Lets the manager agent start agy agents, including ones that skip
+        # agy's permission prompts, which the maintainer allows.
+        "Bash(hc run --bg --name * agy *)"
+        "Bash(hc run --bg --name * --cwd * agy * --dangerously-skip-permissions *)"
+      ];
+    };
   };
 
   den.aspects.dennis.homeManager =
