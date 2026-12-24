@@ -81,7 +81,7 @@ Verify:
 
 - All three nodes report the expected Talos version and `Healthy` services (`apid`, `etcd`, `kubelet`, `machined`, `trustd`, `udevd`).
 - `etcd members` shows three voting members (`axolotl-0`, `axolotl-1`, `axolotl-2`), all `etcd status` outputs agree on the same leader and member list, and `etcd alarm list` returns no alarms.
-- Do not run `talosctl health` with `os:reader`. In Talos `v1.10`, `ClusterService/HealthCheck` forwards the caller's role to `/machine.MachineService/Kubeconfig` and fails mid-stream with `PermissionDenied` without `os:admin`.
+- Do not run `talosctl health` with `os:reader`. In Talos `v1.10` (not yet rechecked on `v1.11`), `ClusterService/HealthCheck` forwards the caller's role to `/machine.MachineService/Kubeconfig` and fails mid-stream with `PermissionDenied` without `os:admin`.
 
 ### 1.3 Ceph health
 
@@ -351,7 +351,7 @@ jita run namespace-admin rook-ceph 15m \
 
 All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run single-instance primaries with a `PodDisruptionBudget` (`minAvailable: 1`, `ALLOWED DISRUPTIONS: 0`) that blocks `kubectl drain`. `pod-operator` covers five of them; `grafana` is `sensitive` and needs `namespace-admin`.
 
-1. Request `node-maintainer` and cordon `NODE`. In a rolling pass, also cordon the nodes that haven't been upgraded yet (`PENDING_NODES`), so the primaries restart on an upgraded node instead of moving again later:
+1. Request `node-maintainer` and cordon `NODE`. In a rolling pass where at least one other node is already upgraded and `NODE` has CNPG primaries, also cordon the other nodes that haven't been upgraded yet (`PENDING_NODES`), so the primaries restart on an upgraded node instead of moving again later. Otherwise leave `PENDING_NODES` empty: on the first node of a pass, cordoning them would leave no node to schedule on, which is one reason to pick a first node with no primaries.
    - **Grant:** `node-maintainer`
    - **Duration:** `1h` (long enough to also cover the uncordon in Step 5)
    - **Reason:** `"Cordon <NODE> (and <PENDING_NODES> while CNPG primaries move), drain <NODE> before reboot, then uncordon"`
@@ -370,7 +370,7 @@ All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`,
    done
    wait
    ```
-   Wait until each replacement `postgres-1` runs `Ready` on an upgraded node and its cluster reports `Cluster in healthy state` (`kubectl get pods -A -l cnpg.io/instanceRole=primary -o wide` and `kubectl get clusters.postgresql.cnpg.io -A`), then `kubectl uncordon ${PENDING_NODES}`.
+   Wait until each replacement `postgres-1` runs `Ready` on an upgraded node and its cluster reports `Cluster in healthy state` (`kubectl get pods -A -l cnpg.io/instanceRole=primary -o wide` and `kubectl get clusters.postgresql.cnpg.io -A`), then uncordon the pending nodes: `if [ -n "${PENDING_NODES}" ]; then kubectl uncordon ${PENDING_NODES}; fi`.
 3. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Then run a normal drain using the active `node-maintainer` grant. Never pass `--disable-eviction`, because that bypasses Rook's OSD PDBs:
    ```sh
    kubectl drain "${NODE}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
@@ -458,7 +458,7 @@ Rules for rolling Talos OS upgrades:
 #### Repeat for each node `NODE`
 
 1. If `vmi/devbox` is on `NODE`, live-migrate it off `NODE` first using `devbox-migrate` (Section 2.3, Step 1).
-2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` and the nodes not yet upgraded, delete the CNPG primaries on `NODE` in parallel, uncordon the nodes not yet upgraded, and drain `NODE` without `--disable-eviction` (Section 2.3, Step 3; reason `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`).
+2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` (and the nodes not yet upgraded, if an upgraded node can take the primaries), delete the CNPG primaries on `NODE` in parallel, uncordon any nodes cordoned for that, and drain `NODE` without `--disable-eviction` (Section 2.3, Step 3; reason `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`).
    - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining avoids hanging on single-instance CNPG PDBs.
 3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, and etcd quorum):
    - **Grant:** `talos-upgrade-os`
@@ -493,7 +493,7 @@ Rules for rolling Talos OS upgrades:
      "Upgrade Talos OS on ${NODE} to ${TARGET_TAG}"
    ```
    Wait until `status.phase == Succeeded` (and record `${TU_NAME}` in `/home`), then run `jita release <request-name>`.
-4. Uncordon `NODE` with `node-maintainer`:
+4. Uncordon `NODE`. If the `node-maintainer` grant from Step 2 is still active, run `kubectl uncordon "${NODE}"` and then `jita release <request-name>`. Otherwise request a short one:
    ```sh
    jita run node-maintainer 15m "Uncordon ${NODE} after Talos upgrade to ${TARGET_TAG}" -- \
      kubectl uncordon "${NODE}"
@@ -598,7 +598,7 @@ Run post-upgrade checks:
 
 - `kubectl get nodes -o wide` (all three `Ready` on `<TARGET_K8S_VERSION>`), `/readyz?verbose`, `kubectl get csr` (0 `Pending`), `kubectl logs` on all three nodes.
 - `os:reader` check (`talosctl services`, `etcd status`, `etcd members`).
-- Argo CD (`applications.argoproj.io` all `Synced`/`Healthy`), CNPG (all 6 healthy + `ContinuousArchiving=True`; if a nightly backup failed during the window, request `cnpg-backup` in that app namespace for `15m` and create a manual `Backup` CR with `spec.cluster.name: postgres`), Ceph (`HEALTH_OK`, 100% PGs `active+clean`), Cilium BGP (`3/3` established), and `vmi/devbox` `Running`.
+- Argo CD (`applications.argoproj.io` all `Synced`/`Healthy`), CNPG (all 6 healthy + `ContinuousArchiving=True`; if a nightly backup failed during the window, request `cnpg-backup` in that app namespace for `15m` (`namespace-admin` for `grafana`, which is `sensitive`) and create a manual `Backup` CR with `spec.cluster.name: postgres`), Ceph (`HEALTH_OK`, 100% PGs `active+clean`), Cilium BGP (`3/3` established), and `vmi/devbox` `Running`.
 
 ______________________________________________________________________
 
@@ -745,7 +745,7 @@ While versions are mixed, the cluster runs at the lowest version. For 3.5 to 3.6
 Until the third reboot, a member can go back to the old binary: re-pin the old image on it and reboot it the same way. The third reboot is the point of no return for old binaries: the cluster version moves up, and an old binary can no longer join. After it, the options in order are:
 
 1. Fix forward on the new version, or move to another patch of it.
-2. While the cluster is healthy, use etcd's [official downgrade](https://etcd.io/docs/v3.6/downgrades/downgrade_3_6/), which Talos 1.11 exposes: `talosctl -n <leader IP> etcd downgrade validate 3.5`, then `talosctl -n <leader IP> etcd downgrade enable 3.5`. Wait until `etcd status` shows storage 3.5 on every member, then re-pin the old image and reboot one node at a time as above. `talosctl etcd downgrade cancel` reverts while any member still runs the new version. It needs a healthy cluster, so it can't rescue a failed member, and jita has no operation for it.
+2. While the cluster is healthy, take a fresh snapshot, then use etcd's [official downgrade](https://etcd.io/docs/v3.6/downgrades/downgrade_3_6/), which Talos 1.11 exposes: `talosctl -n <leader IP> etcd downgrade validate 3.5`, then `talosctl -n <leader IP> etcd downgrade enable 3.5`. Wait until `etcd status` shows storage 3.5 on every member, then re-pin the old image and reboot one node at a time as above. `talosctl -n <leader IP> etcd downgrade cancel` reverts while any member still runs the new version; members already rebooted onto the old version then go back to the new image the same way. It needs a healthy cluster, so it can't rescue a failed member, and jita has no operation for it.
 3. Restore a snapshot, as a maintainer, for disasters only. Talos disaster recovery resets `EPHEMERAL` on the control-plane nodes, which also destroys their Ceph mon stores, and it loses every Kubernetes write since the snapshot.
 
 Get the user's explicit go before the third reboot.
@@ -780,6 +780,7 @@ Get the user's explicit go before the third reboot.
        ip=$1 img=$2 talosctl=$3
        tc() { "$talosctl" --talosconfig "$JITA_CREDENTIAL_FILE" -e "$ip" -n "$ip" "$@"; }
        patch=$(mktemp)
+       trap 'rm -f "$patch"' EXIT
        printf "cluster:\n  etcd:\n    image: %s\n" "$img" > "$patch"
        tc image pull --namespace system "$img" || { echo "image pull failed"; exit 1; }
        tc image list --namespace system | grep etcd
@@ -796,7 +797,7 @@ Get the user's explicit go before the third reboot.
    ```
    `etcdspec` must show the new image while `etcd status` still shows the old `PROTOCOL` on `NODE`. If `NODE` is the `etcd` leader, add `tc etcd forfeit-leadership` at the end of the script (and to the reason), or ask a maintainer to run it.
 2. Migrate `devbox` if it's on `NODE`, then cordon, delete the CNPG primaries, and drain (Section 2.3, Steps 1 and 3).
-3. Create the `Reboot` `TalosUpgrade` and request `talos-reboot` (Section 2.3, Step 4, `mode: default`). Before the user approves it, check with `talos-cluster-reader` that `etcd status` shows three healthy voters agreeing on a leader other than `NODE`, no alarms, and that before the second and third reboots another member still runs the old version.
+3. Create the `Reboot` `TalosUpgrade` and request `talos-reboot` (Section 2.3, Step 4, `mode: default`). Before the user approves it, check with `talos-cluster-reader` that `etcd status` shows three healthy voters agreeing on a leader other than `NODE`, and no alarms. Before the second reboot, another member must still run the old version. Before the third, `NODE` must be the only member on the old version and `etcd_cluster_version` must still report the old minor.
 4. Verify `etcd` after the reboot. In Prometheus, the old `etcd_server_version` series for `NODE` lingers for a few minutes after the restart. Leader changes should stop once `NODE` is back; repeated elections are a stop.
    ```sh
    prom() {
