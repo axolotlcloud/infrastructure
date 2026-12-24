@@ -1,0 +1,51 @@
+# Sends critical and warning alerts from every namespace to Discord. Info
+# alerts, Watchdog, and InfoInhibitor fall through to the base config's empty
+# receivers. Alertmanager 0.26 doesn't truncate Discord embeds, and Discord
+# rejects titles over 256 and descriptions over 4096 characters, so the
+# templates list at most six alerts with shortened text.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: discord
+  namespace: monitoring
+  labels:
+    alertmanagerConfig: main
+spec:
+  route:
+    receiver: discord
+    groupBy:
+    - alertname
+    - namespace
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 12h
+    matchers:
+    - name: severity
+      matchType: =~
+      value: critical|warning
+    # Ceph's 2-day linear prediction fires after every large image pull.
+    # node-exporter's NodeFilesystemSpaceFillingUp covers filling disks.
+    - name: alertname
+      matchType: "!="
+      value: CephNodeDiskspaceWarning
+    routes:
+    - receiver: discord
+      repeatInterval: 4h
+      matchers:
+      - name: severity
+        matchType: =
+        value: critical
+  receivers:
+  - name: discord
+    discordConfigs:
+    - apiURL:
+        name: alertmanager-discord
+        key: discord-webhook-url
+      sendResolved: true
+      title: >-
+        [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}{{ with .CommonLabels.namespace }} in {{ . }}{{ end }}
+      message: |-
+        {{ range $i, $a := .Alerts }}{{ if lt $i 6 }}**{{ $a.Status | toUpper }} {{ $a.Labels.severity }}**: {{ with $a.Annotations.summary }}{{ reReplaceAll "(?s)^(.{0,150}).*$" "$1" . }}{{ else }}{{ $a.Labels.alertname }}{{ end }}
+        {{ with $a.Annotations.description }}{{ reReplaceAll "(?s)^(.{0,350}).*$" "$1" . }}
+        {{ end }}
+        {{ end }}{{ end }}{{ if gt (len .Alerts) 6 }}Showing 6 of {{ len .Alerts }} alerts.{{ end }}

@@ -3,8 +3,10 @@ kind: Kustomization
 
 resources:
 - ./kube-prometheus/build.yaml
+- ./alertmanager.config.yaml
 - ./argocd-metrics.servicemonitor.yaml
 - ./ciliumnetworkpolicy.yaml
+- ./discord.sealedsecret.yaml
 - ./etcd.yaml
 - ./grafanadatasource.yaml
 - ./prometheusrule.yaml
@@ -14,3 +16,21 @@ patches:
     kind: Namespace
     name: monitoring
   path: ../../../common/jita/sensitive-namespace.patch.yaml
+# Load AlertmanagerConfigs labeled alertmanagerConfig=main without the
+# operator's namespace matcher, so they also route alerts from other
+# namespaces and alerts with no namespace label.
+- target:
+    group: monitoring.coreos.com
+    kind: Alertmanager
+    name: main
+  patch: |-
+    apiVersion: monitoring.coreos.com/v1
+    kind: Alertmanager
+    metadata:
+      name: main
+    spec:
+      alertmanagerConfigSelector:
+        matchLabels:
+          alertmanagerConfig: main
+      alertmanagerConfigMatcherStrategy:
+        type: None
