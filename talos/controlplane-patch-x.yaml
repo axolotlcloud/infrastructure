@@ -698,10 +698,10 @@ machine:
 cluster:
   allowSchedulingOnControlPlanes: true
   etcd:
-    # Talos 1.11 ships etcd 3.6, which requires every member to run 3.5.32 or
-    # later first. Keep this pin through the Talos 1.11 upgrade; once all three
-    # nodes run 1.11, remove it one node at a time. Unpinned 1.10 boots 3.5.26.
-    image: gcr.io/etcd-development/etcd:v3.5.37
+    # Talos 1.11 defaults to etcd 3.6.5, which lacks fixes 3.5.37 already has;
+    # 1.12 and 1.13 default to 3.6.14. Keep this pin until a Talos default
+    # reaches it. etcd only switches versions when a node reboots.
+    image: gcr.io/etcd-development/etcd:v3.6.18
     extraArgs:
       listen-metrics-urls: http://0.0.0.0:2381
   network:
