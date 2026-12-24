@@ -780,7 +780,8 @@ Get the user's explicit go before the third reboot.
        ip=$1 img=$2 talosctl=$3
        tc() { "$talosctl" --talosconfig "$JITA_CREDENTIAL_FILE" -e "$ip" -n "$ip" "$@"; }
        patch=$(mktemp)
-       trap 'rm -f "$patch"' EXIT
+       cleanup() { rm -f "$patch"; }
+       trap cleanup EXIT
        printf "cluster:\n  etcd:\n    image: %s\n" "$img" > "$patch"
        tc image pull --namespace system "$img" || { echo "image pull failed"; exit 1; }
        tc image list --namespace system | grep etcd
