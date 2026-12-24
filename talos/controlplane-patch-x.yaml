@@ -20,7 +20,7 @@ machine:
     - 10.0.10.1
   install:
     disk: /dev/nvme0n1
-    image: factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.10.9
+    image: factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1.11.6
   # KubeVirt's and CDI's pods run as uid 107 and open raw block volumes (the
   # VMs' RBD disks); containerd only hands a block device to a non-root
   # container when it takes ownership from the pod's security context.
