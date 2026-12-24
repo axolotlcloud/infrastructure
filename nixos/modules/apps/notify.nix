@@ -20,16 +20,14 @@
           read -rsp "Webhook URL (hidden): " url
           echo
 
-          case "$url" in
-            https://discord.com/api/webhooks/*/*) ;;
-            *)
-              echo "notify-login: expected https://discord.com/api/webhooks/<id>/<token>" >&2
-              exit 1
-              ;;
-          esac
+          if [[ ! $url =~ ^https://discord\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$ ]]; then
+            echo "notify-login: expected https://discord.com/api/webhooks/<id>/<token>" >&2
+            exit 1
+          fi
 
           umask 077
           mkdir -p "$(dirname "$webhook_file")"
+          rm -f "$webhook_file.new"
           printf '%s\n' "$url" >"$webhook_file.new"
           mv "$webhook_file.new" "$webhook_file"
           echo "Saved to $webhook_file. Test it with: notify 'hello'"
@@ -46,20 +44,24 @@
         ];
         text = ''
           webhook_file="${webhookFile}"
-          if [ ! -s "$webhook_file" ]; then
+          if [ ! -r "$webhook_file" ] || [ ! -s "$webhook_file" ]; then
             echo "notify: no webhook saved; the maintainer runs notify-login first" >&2
             exit 1
           fi
 
           if [ $# -gt 0 ]; then
             message="$*"
-          else
+          elif [ ! -t 0 ]; then
             message=$(cat)
+          else
+            message=""
           fi
-          if [ -z "$message" ]; then
+          if [ -z "''${message//[[:space:]]/}" ]; then
             echo "usage: notify <message>, or pipe the message on stdin" >&2
             exit 2
           fi
+
+          url=$(<"$webhook_file")
 
           # Discord rejects content over 2,000 characters.
           payload=$(jq -n --arg m "''${message:0:2000}" '{content: $m, allowed_mentions: {parse: []}}')
@@ -67,7 +69,7 @@
           # The URL goes in through a config file, not the command line, so it
           # doesn't show up in the process list.
           curl -sS --fail --retry 3 --max-time 20 \
-            -K <(printf 'url = "%s"\n' "$(cat "$webhook_file")") \
+            -K <(printf 'url = "%s"\n' "$url") \
             -H 'Content-Type: application/json' \
             --data-binary @- <<<"$payload" >/dev/null
         '';
