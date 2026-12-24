@@ -1,0 +1,66 @@
+apiVersion: objectbucket.io/v1alpha1
+kind: ObjectBucketClaim
+metadata:
+  name: talos-backups-bucket
+  namespace: talos-backup
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  bucketName: axolotl-talos-backups
+  storageClassName: rook-ceph-bucket-private
+  additionalConfig:
+    bucketOwner: axolotl-talos-backups
+    bucketMaxSize: 20G
+    # Replaces Rook's default policy. RGW applies the default retention to the
+    # writer's uploads without further permissions. The writer owns its objects,
+    # so the owner needs the policy to read them back.
+    bucketPolicy: |
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Sid": "WriterUploads",
+            "Effect": "Allow",
+            "Principal": {"AWS": ["arn:aws:iam:::user/axolotl-talos-backups-writer"]},
+            "Action": ["s3:PutObject", "s3:AbortMultipartUpload"],
+            "Resource": ["arn:aws:s3:::axolotl-talos-backups/axolotl/*"]
+          },
+          {
+            "Sid": "OwnerReads",
+            "Effect": "Allow",
+            "Principal": {"AWS": ["arn:aws:iam:::user/axolotl-talos-backups"]},
+            "Action": ["s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention"],
+            "Resource": ["arn:aws:s3:::axolotl-talos-backups/*"]
+          }
+        ]
+      }
+    # A maintainer turns on versioning and a 14-day COMPLIANCE object lock, which
+    # OBCs can't set, and checks these rules and the policy (talos/verify-talos-backup.sh
+    # setup and check).
+    # Expiry adds a delete marker after 14 days, and the version goes once it has
+    # been noncurrent for a day. RGW's lifecycle pass is asynchronous, so both
+    # happen some time after those dates. Rook needs the rules sorted by ID.
+    bucketLifecycle: |
+      {
+        "Rules": [
+          {
+            "ID": "AbortIncompleteMultipartUploads",
+            "Status": "Enabled",
+            "Prefix": "",
+            "AbortIncompleteMultipartUpload": {
+              "DaysAfterInitiation": 1
+            }
+          },
+          {
+            "ID": "ExpireAfter14Days",
+            "Status": "Enabled",
+            "Prefix": "",
+            "Expiration": {
+              "Days": 14
+            },
+            "NoncurrentVersionExpiration": {
+              "NoncurrentDays": 1
+            }
+          }
+        ]
+      }

@@ -87,8 +87,9 @@
           "/postgresql.cnpg.io"
           "/redis.redis.opstreelabs.in"
           "/snapshot.storage.k8s.io"
+          "/talos.dev"
         ];
-        hash = "sha256-QvBt4Tg+pK0oG6gMusbJuUs09udA/hEtMQ8dntmd2PM=";
+        hash = "sha256-ku2P/qLSgJ1qLZAqayH5anMS9nfS8lW8N6A/ttuqQg8=";
       };
 
       kubeconform-schemas = pkgs.linkFarm "kubeconform-schemas" {

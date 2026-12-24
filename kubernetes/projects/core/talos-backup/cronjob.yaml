@@ -1,0 +1,101 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: talos-backup
+  namespace: talos-backup
+spec:
+  # Every 6 hours, clear of the 03:00 UTC CNPG backups.
+  schedule: "17 */6 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: talos-backup
+        spec:
+          restartPolicy: Never
+          # talos-backup needs the Talos API, not the Kubernetes API.
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: talos-backup
+            image: ghcr.io/siderolabs/talos-backup:v0.1.0@sha256:3635df0be0862d71bba7a34dca3e7f7c790887f5c5d0129002191c4c2d92dd15
+            workingDir: /tmp
+            env:
+            - name: CUSTOM_S3_ENDPOINT
+              value: http://rook-ceph-rgw-axolotl-private-object-store.rook-ceph.svc:80
+            - name: BUCKET
+              value: axolotl-talos-backups
+            - name: CLUSTER_NAME
+              value: axolotl
+            - name: S3_PREFIX
+              value: axolotl
+            - name: ENABLE_COMPRESSION
+              value: "true"
+            - name: AWS_EC2_METADATA_DISABLED
+              value: "true"
+            # The writer can only upload, so this pod can't change the bucket's
+            # lock, lifecycle, or policy, or list, read, or delete what it holds.
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: rook-ceph-object-user-axolotl-private-object-store-axolotl-talos-backups-writer
+                  key: AccessKey
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: rook-ceph-object-user-axolotl-private-object-store-axolotl-talos-backups-writer
+                  key: SecretKey
+            # Sealed to keep it out of the public repository. That doesn't stop
+            # planting: this pod can encrypt to it, so restores use verified copies
+            # (talos/maintenance.md, section 2.2).
+            - name: AGE_RECIPIENT_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: talos-backup-age
+                  key: recipients
+            resources:
+              requests:
+                cpu: 50m
+                memory: 256Mi
+              limits:
+                memory: 256Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+            volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: talos
+              mountPath: /.talos
+            - name: talos-secrets
+              mountPath: /var/run/secrets/talos.dev
+              readOnly: true
+          volumes:
+          # The plaintext snapshot exists here only until the job ends; EPHEMERAL is LUKS2 with TPM.
+          - name: tmp
+            emptyDir:
+              sizeLimit: 1Gi
+          # Keeps talosctl's default $HOME/.talos path writable for a non-root user.
+          - name: talos
+            emptyDir:
+              sizeLimit: 1Mi
+          - name: talos-secrets
+            secret:
+              secretName: talos-backup-secrets

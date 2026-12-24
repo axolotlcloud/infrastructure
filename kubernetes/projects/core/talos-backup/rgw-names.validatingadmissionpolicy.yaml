@@ -1,0 +1,77 @@
+# Reserves the backup RGW users and bucket for this namespace. Rook finds RGW
+# users by name in any namespace: a same-named CephObjectStoreUser would get
+# (or replace) its keys, and an ObjectBucketClaim naming the bucket or its
+# owner would get the keys or relink the bucket.
+# RGW admin capabilities would reach every user and bucket, so only rook-ceph
+# may give a CephObjectStoreUser any.
+# RGW reads "$id", "$$id", and "/bucket" as the untenanted "id" and "bucket", so
+# every RGW user, bucket, and owner name must be a plain DNS label. Comparing
+# names then compares RGW identities.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: talos-backup-rgw-names
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ceph.rook.io
+      apiVersions:
+      - "*"
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - cephobjectstoreusers
+    - apiGroups:
+      - objectbucket.io
+      apiVersions:
+      - "*"
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - objectbucketclaims
+  variables:
+  - name: reserved
+    expression: "['axolotl-talos-backups', 'axolotl-talos-backups-writer']"
+  - name: label
+    expression: "'^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'"
+  - name: isUser
+    expression: request.resource.resource == 'cephobjectstoreusers'
+  # A null counts as unset, as it does for Rook.
+  - name: bucketName
+    expression: |-
+      variables.isUser ? '' :
+      [object.?spec.?bucketName.orValue('')].map(n, type(n) == string ? n : '')[0]
+  - name: bucketOwner
+    expression: |-
+      variables.isUser ? '' :
+      [object.?spec.?additionalConfig.?bucketOwner.orValue('')].map(n, type(n) == string ? n : '')[0]
+  validations:
+  - expression: "!variables.isUser || object.metadata.name.matches(variables.label)"
+    message: A CephObjectStoreUser name must be a DNS label (lowercase letters, digits, and hyphens).
+  - expression: |-
+      variables.isUser ||
+      ((variables.bucketName == '' || variables.bucketName.matches(variables.label)) &&
+        (variables.bucketOwner == '' || variables.bucketOwner.matches(variables.label)))
+    message: An ObjectBucketClaim's bucketName and bucketOwner must be DNS labels (lowercase letters, digits, and hyphens).
+  - expression: |-
+      request.namespace == 'talos-backup' ||
+      (variables.isUser ? !(object.metadata.name in variables.reserved) :
+        !(variables.bucketName in variables.reserved) && !(variables.bucketOwner in variables.reserved))
+    message: The axolotl-talos-backups and axolotl-talos-backups-writer RGW users and bucket names are reserved for the talos-backup namespace.
+  - expression: |-
+      !variables.isUser || request.namespace == 'rook-ceph' ||
+      !has(object.spec) || !has(object.spec.capabilities) || object.spec.capabilities == null
+    message: Only CephObjectStoreUsers in rook-ceph may set spec.capabilities.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: talos-backup-rgw-names
+spec:
+  policyName: talos-backup-rgw-names
+  validationActions:
+  - Deny
