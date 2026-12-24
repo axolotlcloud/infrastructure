@@ -1,4 +1,5 @@
 # Talos Configuration
+axolotl-*.yaml
 controlplane.yaml
 talosconfig
 worker.yaml
