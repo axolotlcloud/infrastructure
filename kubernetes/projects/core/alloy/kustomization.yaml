@@ -10,4 +10,4 @@ helmCharts:
   releaseName: alloy
   repo: https://grafana.github.io/helm-charts
   valuesFile: values.yaml
-  version: 1.2.0
+  version: 1.17.0
