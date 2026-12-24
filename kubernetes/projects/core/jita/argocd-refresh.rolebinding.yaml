@@ -1,0 +1,17 @@
+# Lets agents refresh Argo CD apps after a merge without a jita approval. The
+# jita-argocd-refresh admission policy limits the devbox's Application updates
+# to setting argocd.argoproj.io/refresh, and it syncs before this binding and
+# is pruned after it (see kustomization.yaml).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devbox-argocd-refresh
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: jita-argocd-refresh
+subjects:
+- kind: ServiceAccount
+  name: devbox
+  namespace: devbox

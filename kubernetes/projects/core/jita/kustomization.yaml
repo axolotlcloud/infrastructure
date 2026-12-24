@@ -10,6 +10,7 @@ resources:
 - ./accesscatalog.clusterpolicy.yaml
 - ./argocd-refresh.clusterrole.yaml
 - ./argocd-refresh.validatingadmissionpolicy.yaml
+- ./argocd-refresh.rolebinding.yaml
 - ./cnpg-backup.clusterrole.yaml
 - ./devbox-migrate.clusterrole.yaml
 - ./devbox-migrate.validatingadmissionpolicy.yaml
@@ -102,6 +103,23 @@ patches:
       path: /metadata/annotations
       value:
         argocd.argoproj.io/sync-wave: "2"
+# The devbox's standing refresh binding may only exist while the admission
+# policy that bounds it is enforcing, in the same order as above. Add or
+# remove these three objects together.
+- target:
+    kind: ValidatingAdmissionPolicy|ValidatingAdmissionPolicyBinding
+    name: jita-argocd-refresh
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+      value: "-1"
+- target:
+    kind: RoleBinding
+    name: devbox-argocd-refresh
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-wave
+      value: "2"
 - path: ./controller.deployment.yaml
 - path: ./talos-provider.deployment.yaml
 - path: ./web.deployment.yaml
