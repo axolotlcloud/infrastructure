@@ -1,0 +1,52 @@
+# Sends critical and warning alerts from every namespace to Discord. Info
+# alerts, Watchdog, and InfoInhibitor fall through to the base config's empty
+# receivers. Discord rate-limits each webhook and Alertmanager 0.26 doesn't
+# retry a 429, so alerts are grouped by severity: a node loss sends at most two
+# messages per flush. Alertmanager 0.26 also doesn't truncate embeds, and
+# Discord rejects titles over 256 and descriptions over 4096 characters, so
+# every field is capped and a message lists at most six alerts.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: discord
+  namespace: monitoring
+  labels:
+    alertmanagerConfig: main
+spec:
+  route:
+    receiver: discord
+    groupBy:
+    - severity
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 12h
+    matchers:
+    - name: severity
+      matchType: =~
+      value: critical|warning
+    # Ceph's 2-day linear prediction fires after every large image pull.
+    # node-exporter's NodeFilesystemSpaceFillingUp covers filling disks.
+    - name: alertname
+      matchType: "!="
+      value: CephNodeDiskspaceWarning
+    routes:
+    - receiver: discord
+      repeatInterval: 4h
+      matchers:
+      - name: severity
+        matchType: =
+        value: critical
+  receivers:
+  - name: discord
+    discordConfigs:
+    - apiURL:
+        name: alertmanager-discord
+        key: discord-webhook-url
+      sendResolved: true
+      title: >-
+        [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.severity }}{{ with .CommonLabels.alertname }}: {{ reReplaceAll "(?s)^(.{0,100}).*$" "$1" . }}{{ end }}{{ with .CommonLabels.namespace }} in {{ reReplaceAll "(?s)^(.{0,63}).*$" "$1" . }}{{ end }}
+      message: |-
+        {{ range $i, $a := .Alerts }}{{ if lt $i 6 }}**{{ $a.Status | toUpper }}** {{ reReplaceAll "(?s)^(.{0,100}).*$" "$1" $a.Labels.alertname }}{{ with $a.Labels.namespace }} ({{ reReplaceAll "(?s)^(.{0,63}).*$" "$1" . }}){{ end }}{{ with $a.Annotations.summary }}: {{ reReplaceAll "(?s)^(.{0,150}).*$" "$1" . }}{{ end }}
+        {{ with $a.Annotations.description }}{{ reReplaceAll "(?s)^(.{0,300}).*$" "$1" . }}
+        {{ end }}
+        {{ end }}{{ end }}{{ if gt (len .Alerts) 6 }}Showing 6 of {{ len .Alerts }} alerts.{{ end }}
