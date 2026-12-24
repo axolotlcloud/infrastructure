@@ -13,7 +13,7 @@
 | Redis     | OT `redis`                                              | Password in `redis-secret`                                                       |
 | Media     | Bucket `yonder-media` on the public store               | Private objects, reached with presigned URLs via `https://s3.axolotl.cloud`      |
 
-`https://yonder.sh/collab` goes to `collab` and everything else to `web`. The gateway's `yonder-sh` listeners live in `core/istio`.
+`https://yonder.sh/collab` goes to `collab` and everything else to `web`. The gateway's `yonder-sh` listeners live in `kubernetes/projects/core/istio/gateway.yaml`.
 
 ## Operations
 
@@ -64,7 +64,19 @@ CNPG restores by creating a new cluster from the backups, archiving to a new fol
        barmanObjectStore:
          serverName: postgres-2      # the new folder to archive to (keep the rest of the block)
    ```
-3. `kubectl -n yonder delete cluster postgres`, sync in Argo CD, and wait until the cluster is healthy.
-4. Sync again (the Deployments come back), remove `yonder` from `autoSyncExclusions`, push, and take a fresh backup: `kubectl cnpg backup postgres -n yonder`.
+3. `kubectl -n yonder delete cluster postgres`, sync only the `postgres` `Cluster` in Argo CD, and wait until the cluster is healthy.
+4. Sync the whole app again (the Deployments come back), remove `yonder` from `autoSyncExclusions`, push, and take a fresh backup:
+   ```bash
+   kubectl -n yonder create -f - <<'EOF'
+   apiVersion: postgresql.cnpg.io/v1
+   kind: Backup
+   metadata:
+     generateName: postgres-
+   spec:
+     cluster:
+       name: postgres
+     method: barmanObjectStore
+   EOF
+   ```
 
 Next time, restore from `postgres-2` and archive to `postgres-3`.
