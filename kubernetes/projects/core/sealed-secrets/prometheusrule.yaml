@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: sealed-secrets
+  namespace: kube-system
+  labels:
+    prometheus: k8s
+    role: alert-rules
+spec:
+  groups:
+  - name: sealed-secrets
+    rules:
+    - alert: SealedSecretsNewKey
+      annotations:
+        description: A sealed-secrets key in kube-system is less than 7 days old. Export the keys again, encrypted with age, and replace the offline copy.
+        summary: A new sealed-secrets key exists.
+      expr: time() - max(kube_secret_created{namespace="kube-system", secret=~"sealed-secrets-key.+"}) < 7 * 86400
+      labels:
+        severity: warning
