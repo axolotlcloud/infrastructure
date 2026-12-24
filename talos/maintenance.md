@@ -742,7 +742,13 @@ While versions are mixed, the cluster runs at the lowest version. For 3.5 to 3.6
 
 `STORAGE 3.6.0` on any member before the third reboot means storage schema detection failed (Talos reports the binary's `major.minor.0` when `etcd` reports nothing). Stop.
 
-Until the third reboot, a member can go back to the old binary: re-pin the old image on it and reboot it the same way. The third reboot is the point of no return: the cluster version moves up, an old binary can no longer join, and the only way back is a snapshot restore by a maintainer. Talos disaster recovery resets `EPHEMERAL` on the control-plane nodes, which also destroys their Ceph mon stores. Get the user's explicit go before the third reboot.
+Until the third reboot, a member can go back to the old binary: re-pin the old image on it and reboot it the same way. The third reboot is the point of no return for old binaries: the cluster version moves up, and an old binary can no longer join. After it, the options in order are:
+
+1. Fix forward on the new version, or move to another patch of it.
+2. While the cluster is healthy, use etcd's [official downgrade](https://etcd.io/docs/v3.6/downgrades/downgrade_3_6/), which Talos 1.11 exposes: `talosctl -n <leader IP> etcd downgrade validate 3.5`, then `talosctl -n <leader IP> etcd downgrade enable 3.5`. Wait until `etcd status` shows storage 3.5 on every member, then re-pin the old image and reboot one node at a time as above. `talosctl etcd downgrade cancel` reverts while any member still runs the new version. It needs a healthy cluster, so it can't rescue a failed member, and jita has no operation for it.
+3. Restore a snapshot, as a maintainer, for disasters only. Talos disaster recovery resets `EPHEMERAL` on the control-plane nodes, which also destroys their Ceph mon stores, and it loses every Kubernetes write since the snapshot.
+
+Get the maintainer's explicit go before the third reboot.
 
 #### Before the first node
 
