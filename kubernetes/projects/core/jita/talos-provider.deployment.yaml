@@ -21,6 +21,8 @@ spec:
         - --talos-etcd-snapshot-dir=/var/lib/jita-talos-provider/etcd-snapshots
         - --leader-elect=true
         - --leader-election-namespace=jita-system
+        # jita-controller creates jita-web's notification Lease.
+        - --web-notification-lease=
         - --health-probe-bind-address=:8081
         - --metrics-bind-address=0
         volumeMounts:
