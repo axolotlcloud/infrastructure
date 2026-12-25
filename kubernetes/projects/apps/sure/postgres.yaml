@@ -7,6 +7,9 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   instances: 1
+  # With one instance, the primary PDB only blocks drains, so node maintenance
+  # had to delete the pod by hand. A drain now evicts it with its full shutdown.
+  enablePDB: false
   storage:
     size: 16Gi
   imageName: ghcr.io/tensorchord/cloudnative-vectorchord:17-0.4.3
