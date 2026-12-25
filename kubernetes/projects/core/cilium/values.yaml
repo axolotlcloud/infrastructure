@@ -3,6 +3,10 @@ debug:
   verbose: ~
 k8sServiceHost: localhost
 k8sServicePort: 7445
+# Restart one node at a time, so BGP keeps two of three peers during a rollout.
+updateStrategy:
+  rollingUpdate:
+    maxUnavailable: 1
 securityContext:
   capabilities:
     ciliumAgent:
@@ -106,6 +110,9 @@ dashboards:
   label: dashboards
   labelValue: grafana
 envoy:
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
   prometheus:
     serviceMonitor:
       enabled: true
