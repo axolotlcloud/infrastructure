@@ -44,3 +44,53 @@ patches:
     kind: Namespace
     name: rook-ceph
   path: ../../../common/jita/sensitive-namespace.patch.yaml
+# Tune upstream Rook Ceph alert rules for a three-node, nine-OSD homelab.
+# Each JSON patch tests the alert name first so a Rook bump fails the build
+# loudly if upstream reorders localrules.yaml.
+- target:
+    group: monitoring.coreos.com
+    kind: PrometheusRule
+    name: prometheus-ceph-rules
+  patch: |-
+    # Match EtcdMemberDown, KubeNodeNotReadyCritical, and CephOSDHostDown (5m)
+    # so routine mon restarts and quick node reboots don't page after 30s.
+    - op: test
+      path: /spec/groups/1/rules/0/alert
+      value: CephMonDownQuorumAtRisk
+    - op: replace
+      path: /spec/groups/1/rules/0/for
+      value: 5m
+    - op: test
+      path: /spec/groups/1/rules/1/alert
+      value: CephMonDown
+    - op: replace
+      path: /spec/groups/1/rules/1/for
+      value: 5m
+    # With 9 OSDs across 3 nodes, >= 10% with no for-duration pages critical on
+    # any single OSD restart (11.1%) or single-node reboot (33.3%). Reserve
+    # critical paging for > 35% (4+ OSDs, more than one node's failure domain)
+    # sustained for 5m; CephOSDDown and CephOSDHostDown cover single-OSD and
+    # single-host outages.
+    - op: test
+      path: /spec/groups/2/rules/0/alert
+      value: CephOSDDownHigh
+    - op: replace
+      path: /spec/groups/2/rules/0/expr
+      value: count(ceph_osd_up == 0) / count(ceph_osd_up) * 100 > 35
+    - op: add
+      path: /spec/groups/2/rules/0/for
+      value: 5m
+    - op: replace
+      path: /spec/groups/2/rules/0/annotations/summary
+      value: More than 35% of OSDs are down
+    - op: replace
+      path: /spec/groups/2/rules/0/annotations/description
+      value: '{{ $value | humanize }}% or {{ with query "count(ceph_osd_up == 0)" }}{{ . | first | value }}{{ end }} of {{ with query "count(ceph_osd_up)" }}{{ . | first | value }}{{ end }} OSDs are down (> 35%). The following OSDs are down: {{- range query "(ceph_osd_up * on(ceph_daemon) group_left(hostname) ceph_osd_metadata) == 0" }} - {{ .Labels.ceph_daemon }} on {{ .Labels.hostname }} {{- end }}'
+    # Require 5m of sustained packet drops so 1m RX bursts during compaction
+    # don't fire and immediately resolve.
+    - op: test
+      path: /spec/groups/6/rules/1/alert
+      value: CephNodeNetworkPacketDrops
+    - op: add
+      path: /spec/groups/6/rules/1/for
+      value: 5m
