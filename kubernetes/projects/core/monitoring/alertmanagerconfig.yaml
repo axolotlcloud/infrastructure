@@ -29,6 +29,13 @@ spec:
     - name: alertname
       matchType: "!="
       value: CephNodeDiskspaceWarning
+    # Rook compares predict_linear(ceph_pool_percent_used[2d], 5d) against 95
+    # even though the metric is a 0..1 ratio, so it never catches real pool
+    # growth and only fires on mgr failover startup jumps. CephPoolNearFull
+    # and CephPoolFull cover pool capacity.
+    - name: alertname
+      matchType: "!="
+      value: CephPoolGrowthWarning
     routes:
     - receiver: discord
       repeatInterval: 4h
@@ -36,6 +43,27 @@ spec:
       - name: severity
         matchType: =
         value: critical
+  inhibitRules:
+  # On a three-mon cluster, losing one mon fires both CephMonDownQuorumAtRisk
+  # (critical) and CephMonDown (warning) with the same down-monitor list.
+  - sourceMatch:
+    - name: alertname
+      matchType: =
+      value: CephMonDownQuorumAtRisk
+    targetMatch:
+    - name: alertname
+      matchType: =
+      value: CephMonDown
+  # When a whole OSD host is offline, CephOSDHostDown already lists every down
+  # OSD, and every replica-3 pool has unclean PGs until the host returns.
+  - sourceMatch:
+    - name: alertname
+      matchType: =
+      value: CephOSDHostDown
+    targetMatch:
+    - name: alertname
+      matchType: =~
+      value: CephOSDDown|CephPGsUnclean
   receivers:
   - name: discord
     discordConfigs:
