@@ -190,10 +190,10 @@ Check `jita grants` before starting to confirm catalog availability. All grants 
 
 | Grant                  | Provider               | Target                           | Default / Max | Approver tier     | Purpose                                                                                       |
 | ---------------------- | ---------------------- | -------------------------------- | ------------- | ----------------- | --------------------------------------------------------------------------------------------- |
-| `pod-operator`         | `kubernetes`           | Namespace (everyday)             | `30m` / `4h`  | `approvers`       | Delete CNPG `postgres-1` pods in app namespaces; restart black-holed pods                     |
+| `pod-operator`         | `kubernetes`           | Namespace (everyday)             | `30m` / `4h`  | `approvers`       | Restart black-holed pods; delete a CNPG `postgres-1` pod if a drain can't evict it            |
 | `cnpg-backup`          | `kubernetes`           | Namespace (everyday)             | `15m` / `1h`  | `approvers`       | Create manual CNPG `Backup` objects                                                           |
 | `devbox-migrate`       | `kubernetes`           | Namespace (`devbox` only)        | `15m` / `1h`  | `approvers`       | Create `VirtualMachineInstanceMigration` for `vmi/devbox` only                                |
-| `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`) | `1h` / `4h`   | `admin-approvers` | `ceph` commands in `rook-ceph`, the `grafana` CNPG primary, pod restarts in `sensitive` ones  |
+| `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`) | `1h` / `4h`   | `admin-approvers` | `ceph` commands in `rook-ceph`, pod restarts in `sensitive` namespaces                        |
 | `node-maintainer`      | `kubernetes`           | None                             | `30m` / `2h`  | `admin-approvers` | `kubectl cordon`, `kubectl drain`, and `kubectl uncordon` (uses `pods/eviction`, honors PDBs) |
 | `talos-cluster-reader` | `talos` (`cert`)       | None                             | `15m` / `30m` | `approvers`       | `os:reader` diagnostics (`version`, `services`, `etcd status/members`, `dmesg`)               |
 | `talos-etcd-snapshot`  | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Controller-managed single-node `EtcdSnapshot`                                                 |
@@ -300,7 +300,7 @@ ______________________________________________________________________
 
 ### 2.3 Single-node reboot
 
-`TalosUpgrade` `Reboot` calls `MachineService/Reboot` directly and does **not** cordon or drain Kubernetes nodes. Always prepare Ceph, move `devbox` if needed, cordon, delete CNPG primary pods on the target node, and drain with `node-maintainer` before rebooting.
+`TalosUpgrade` `Reboot` calls `MachineService/Reboot` directly and does **not** cordon or drain Kubernetes nodes. Always prepare Ceph, move `devbox` if needed, and cordon and drain with `node-maintainer` before rebooting.
 
 Set `NODE` (e.g., `axolotl-2`) and `MODE` (`default` uses `kexec` when possible; `powercycle` performs a full UEFI/POST reset and is allowed by `talos-reboot`).
 
@@ -347,9 +347,9 @@ jita run namespace-admin rook-ceph 15m \
   '
 ```
 
-#### Step 3: Cordon, delete CNPG primaries on `NODE`, and drain
+#### Step 3: Cordon and drain `NODE`
 
-All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run single-instance primaries with a `PodDisruptionBudget` (`minAvailable: 1`, `ALLOWED DISRUPTIONS: 0`) that blocks `kubectl drain`. `pod-operator` covers five of them; `grafana` is `sensitive` and needs `namespace-admin`.
+All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`, `yonder`) run a single instance with `enablePDB: false`, so there's no primary `PodDisruptionBudget` and `kubectl drain` evicts each primary like any other pod. The primary gets its full termination grace and CNPG's smart shutdown, then restarts on another node: a database outage of a minute or two each, up to about four if smart shutdown waits its full 180 seconds for clients to disconnect. Before that setting, every primary had to be deleted by hand with its own grant.
 
 1. Request `node-maintainer` and cordon `NODE`. In a rolling pass where at least one other node is already upgraded and `NODE` has CNPG primaries, also cordon the other nodes that haven't been upgraded yet (`PENDING_NODES`), so the primaries restart on an upgraded node instead of moving again later. Otherwise leave `PENDING_NODES` empty: on the first node of a pass, cordoning them would leave no node to schedule on, which is one reason to pick a first node with no primaries.
    - **Grant:** `node-maintainer`
@@ -360,22 +360,12 @@ All six CNPG clusters (`audreyasked`, `grafana`, `immich`, `jellyseerr`, `sure`,
      "Cordon ${NODE} (and ${PENDING_NODES} while CNPG primaries move), drain ${NODE} before reboot, then uncordon"
    kubectl cordon "${NODE}" ${PENDING_NODES}
    ```
-2. Delete every CNPG primary on `NODE` in parallel, one request per namespace. Each deletion is a database outage of about a minute; deleting them one at a time took an hour of approvals during the Talos 1.11 pass.
-   ```sh
-   for ns in $(kubectl get pods -A -l cnpg.io/instanceRole=primary --field-selector "spec.nodeName=${NODE}" -o jsonpath='{.items[*].metadata.namespace}'); do
-     grant=pod-operator
-     [ "$(kubectl get namespace "$ns" -o jsonpath='{.metadata.labels.jita\.axolotl\.cloud/sensitive}')" = true ] && grant=namespace-admin
-     jita run "$grant" "$ns" 15m "Delete single-instance CNPG primary on ${NODE} before drain" -- \
-       kubectl -n "$ns" delete pod postgres-1 --wait=false &
-   done
-   wait
-   ```
-   Wait until each replacement `postgres-1` runs `Ready` on an upgraded node and its cluster reports `Cluster in healthy state` (`kubectl get pods -A -l cnpg.io/instanceRole=primary -o wide` and `kubectl get clusters.postgresql.cnpg.io -A`), then uncordon the pending nodes: `if [ -n "${PENDING_NODES}" ]; then kubectl uncordon ${PENDING_NODES}; fi`.
+2. Confirm the CNPG clusters still have no primary PDB (`kubectl get pdb -A -l cnpg.io/cluster` lists none). If one does, its drain blocks; delete that primary with `pod-operator` (`namespace-admin` for `grafana`) instead.
 3. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Then run a normal drain using the active `node-maintainer` grant. Never pass `--disable-eviction`, because that bypasses Rook's OSD PDBs:
    ```sh
    kubectl drain "${NODE}" --ignore-daemonsets --delete-emptydir-data --timeout=10m
    ```
-   Verify all non-DaemonSet pods have left `NODE`. Rook mon, OSD, crashcollector, and exporter pods use a hostname nodeSelector and stay `Pending` until uncordon, as may three-replica hard anti-affinity pods. Keep `node-maintainer` for the uncordon in Step 5 if it has time left; otherwise release it with `jita release <request-name>`.
+   Wait until each evicted `postgres-1` runs `Ready` on another node and its cluster reports `Cluster in healthy state` (`kubectl get pods -A -l cnpg.io/instanceRole=primary -o wide` and `kubectl get clusters.postgresql.cnpg.io -A`), then uncordon the pending nodes: `if [ -n "${PENDING_NODES}" ]; then kubectl uncordon ${PENDING_NODES}; fi`. Verify all non-DaemonSet pods have left `NODE`. Rook mon, OSD, crashcollector, and exporter pods use a hostname nodeSelector and stay `Pending` until uncordon, as may three-replica hard anti-affinity pods. Keep `node-maintainer` for the uncordon in Step 5 if it has time left; otherwise release it with `jita release <request-name>`.
 
 #### Step 4: Reboot `NODE` via `TalosUpgrade`
 
@@ -458,8 +448,8 @@ Rules for rolling Talos OS upgrades:
 #### Repeat for each node `NODE`
 
 1. If `vmi/devbox` is on `NODE`, live-migrate it off `NODE` first using `devbox-migrate` (Section 2.3, Step 1).
-2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` (and the nodes not yet upgraded, if an upgraded node can take the primaries), delete the CNPG primaries on `NODE` in parallel, uncordon any nodes cordoned for that, and drain `NODE` without `--disable-eviction` (Section 2.3, Step 3; reason `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`).
-   - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining avoids hanging on single-instance CNPG PDBs.
+2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` (and the nodes not yet upgraded, if an upgraded node can take the CNPG primaries), drain `NODE` without `--disable-eviction`, and uncordon those nodes once the evicted primaries are `Ready` (Section 2.3, Step 3; reason `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`).
+   - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining keeps the CNPG primaries' graceful shutdown and the drain checks under our control.
 3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, and etcd quorum):
    - **Grant:** `talos-upgrade-os`
    - **Target:** `"${TU_NAME}@${TU_UID}"`
@@ -797,7 +787,7 @@ Get the user's explicit go before the third reboot.
      ' _ "$NODE_IP" "$ETCD_IMAGE" "$TALOSCTL"
    ```
    `etcdspec` must show the new image while `etcd status` still shows the old `PROTOCOL` on `NODE`. If `NODE` is the `etcd` leader, add `tc etcd forfeit-leadership` at the end of the script (and to the reason), or ask a maintainer to run it.
-2. Migrate `devbox` if it's on `NODE`, then cordon, delete the CNPG primaries, and drain (Section 2.3, Steps 1 and 3).
+2. Migrate `devbox` if it's on `NODE`, then cordon and drain (Section 2.3, Steps 1 and 3).
 3. Create the `Reboot` `TalosUpgrade` and request `talos-reboot` (Section 2.3, Step 4, `mode: default`). Before the user approves it, check with `talos-cluster-reader` that `etcd status` shows three healthy voters agreeing on a leader other than `NODE`, and no alarms. Before the second reboot, another member must still run the old version. Before the third, `NODE` must be the only member on the old version and `etcd_cluster_version` must still report the old minor.
 4. Verify `etcd` after the reboot. In Prometheus, the old `etcd_server_version` series for `NODE` lingers for a few minutes after the restart. Leader changes should stop once `NODE` is back; repeated elections are a stop.
    ```sh
@@ -908,10 +898,10 @@ For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `k
 
 ### Stage 3: Single-node reboot (`Reboot`)
 
-- **Objective:** Verify the full maintenance sequence on one non-`devbox` node: Ceph prep, `node-maintainer` cordon/drain, CNPG primary deletion, Tier 2 `Reboot`, boot-ID rotation proof on the same node identity, uncordon, ambient mesh verification, and Ceph recovery.
+- **Objective:** Verify the full maintenance sequence on one non-`devbox` node: Ceph prep, `node-maintainer` cordon/drain (which evicts any CNPG primaries), Tier 2 `Reboot`, boot-ID rotation proof on the same node identity, uncordon, ambient mesh verification, and Ceph recovery.
 - **Procedure:** Follow Section 2.3 on the chosen non-`devbox` node with `mode: default` (or `mode: powercycle` to exercise full UEFI/POST reset and `allowPowercycle: true`).
 - **Success criteria:**
-  - Any CNPG `postgres-1` pods on the target node rescheduled cleanly before drain, and `kubectl drain` succeeded without `--disable-eviction`.
+  - Any CNPG `postgres-1` pods on the target node were evicted by the drain and came back healthy on another node, and `kubectl drain` succeeded without `--disable-eviction`.
   - `TalosUpgrade` reaches `status.phase: Succeeded` with a changed boot ID on the same `nodeIdentity` and its fence finalizer removed; `AccessRequest` ends in `Released`.
   - The node returns `Ready` within 10 minutes.
   - All Section 3 between-node gates pass: `etcd` 3/3 healthy, 0 unenrolled ambient pods in `istio-cni-node`, 0 `:15008` refusals in `ztunnel`, BGP `3/3` established with 5 advertised routes, 0 `Pending` pods, all 6 CNPG clusters healthy + `ContinuousArchiving=True`, all Argo CD apps `Synced`/`Healthy`, Ceph `HEALTH_OK` with 100% PGs `active+clean`, 0 `rook-ceph-osd-host-*` PDBs, `noout` unset, and `balancer on`.
