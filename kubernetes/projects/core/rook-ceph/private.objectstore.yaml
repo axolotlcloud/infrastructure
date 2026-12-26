@@ -88,13 +88,11 @@ spec:
     # A key/value list of labels
     labels: #  key: value
 
-    resources: # The requests and limits set here, allow the object store gateway Pod(s) to use half of one CPU core and 1 gigabyte of memory
-
-    #  limits:
-    #    memory: "1024Mi"
-    #  requests:
-    #    cpu: "500m"
-    #    memory: "1024Mi"
+    resources:
+      requests:
+        memory: 512Mi
+      limits:
+        memory: 512Mi
     priorityClassName: system-cluster-critical
     # # Add arbitrary volume mounts to RGW pods
     # additionalVolumeMounts:
