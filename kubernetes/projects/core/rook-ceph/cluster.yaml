@@ -248,12 +248,12 @@ spec:
     #       memory: "1024Mi"
     # The above example requests/limits can also be added to the other components
     # Sized from 7-day peaks. Ceph sets osd_memory_target to 0.8 of the OSD
-    # limit, so 6Gi gives a 4.8 GiB target.
+    # limit, so 7Gi gives a 5.6 GiB target with room to overshoot in recovery.
     osd:
       requests:
-        memory: 6Gi
+        memory: 7Gi
       limits:
-        memory: 6Gi
+        memory: 7Gi
     mon:
       requests:
         memory: 1Gi
