@@ -118,3 +118,14 @@ patches:
           memory: 256Mi
         limits:
           memory: 256Mi
+# Three haproxy replicas on three nodes with required anti-affinity can't surge,
+# and 25% of 3 rounds down to 0 unavailable, so replace one pod at a time.
+- target:
+    kind: Deployment
+    name: argocd-redis-ha-haproxy
+  patch: |-
+    - op: replace
+      path: /spec/strategy/rollingUpdate
+      value:
+        maxSurge: 0
+        maxUnavailable: 1
