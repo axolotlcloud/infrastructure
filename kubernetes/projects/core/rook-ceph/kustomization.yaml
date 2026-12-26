@@ -61,9 +61,9 @@ patches:
           - name: snapshot-controller
             resources:
               requests:
-                memory: 32Mi
+                memory: 64Mi
               limits:
-                memory: 32Mi
+                memory: 64Mi
 - target:
     kind: CustomResourceDefinition
   patch: |-

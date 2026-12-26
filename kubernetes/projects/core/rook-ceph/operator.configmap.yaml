@@ -422,38 +422,39 @@ data:
   #      limits:
   #        memory: 256Mi
 
-  # Sized from 7-day peaks, with request equal to limit.
+  # Sized from 7-day peaks, with request equal to limit. The cephcsi
+  # containers fork mkfs, e2fsck, and resize2fs inside their cgroup.
   CSI_RBD_PROVISIONER_RESOURCE: |
     - name: csi-provisioner
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-resizer
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-attacher
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-snapshotter
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-rbdplugin
       resource:
         requests:
-          memory: 64Mi
+          memory: 128Mi
         limits:
-          memory: 64Mi
+          memory: 128Mi
     - name: log-collector
       resource:
         requests:
@@ -470,9 +471,9 @@ data:
     - name: csi-rbdplugin
       resource:
         requests:
-          memory: 64Mi
+          memory: 128Mi
         limits:
-          memory: 64Mi
+          memory: 128Mi
     - name: log-collector
       resource:
         requests:
@@ -483,33 +484,33 @@ data:
     - name: csi-provisioner
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-resizer
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-attacher
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-snapshotter
       resource:
         requests:
-          memory: 32Mi
+          memory: 64Mi
         limits:
-          memory: 32Mi
+          memory: 64Mi
     - name: csi-cephfsplugin
       resource:
         requests:
-          memory: 64Mi
+          memory: 128Mi
         limits:
-          memory: 64Mi
+          memory: 128Mi
     - name: log-collector
       resource:
         requests:
@@ -526,9 +527,9 @@ data:
     - name: csi-cephfsplugin
       resource:
         requests:
-          memory: 64Mi
+          memory: 128Mi
         limits:
-          memory: 64Mi
+          memory: 128Mi
     - name: log-collector
       resource:
         requests:
