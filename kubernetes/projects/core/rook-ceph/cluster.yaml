@@ -266,9 +266,9 @@ spec:
         memory: 1280Mi
     mgr-sidecar:
       requests:
-        memory: 64Mi
+        memory: 128Mi
       limits:
-        memory: 64Mi
+        memory: 128Mi
     crashcollector:
       requests:
         memory: 64Mi
