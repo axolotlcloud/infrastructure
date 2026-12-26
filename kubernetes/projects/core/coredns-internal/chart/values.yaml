@@ -67,7 +67,7 @@ topologySpreadConstraints:
 resources:
   requests:
     cpu: 10m
-    memory: 32Mi
+    memory: 128Mi
   limits:
     # Chart 4.x defaults limits.cpu to 100m; null keeps containers without a CPU limit.
     cpu: null
