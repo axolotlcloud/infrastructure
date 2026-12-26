@@ -1,0 +1,47 @@
+# The backup job reaches cluster DNS, the Talos API, and the private RGW, and
+# nothing else. Nothing reaches it except the SNAT-ed health probes that
+# istio/networkpolicy.yaml allows into every ambient pod.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: talos-backup
+  namespace: talos-backup
+spec:
+  endpointSelector: {}
+  enableDefaultDeny:
+    ingress: true
+    egress: true
+  # Cilium applies a direction's default deny only to rules with at least one
+  # entry for it; this empty rule turns it on and allows nothing.
+  ingress:
+  - {}
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: "53"
+        protocol: ANY
+  # Talos API behind the talos.default Service, on the control-plane nodes.
+  # Cilium matches after service translation, and node IPs carry the host and
+  # remote-node identities.
+  - toEntities:
+    - host
+    - remote-node
+    toPorts:
+    - ports:
+      - port: "50000"
+        protocol: TCP
+  # RGW's service targetPort, and HBONE for ambient mesh traffic.
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: rook-ceph
+        rook_object_store: axolotl-private-object-store
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
+      - port: "15008"
+        protocol: TCP

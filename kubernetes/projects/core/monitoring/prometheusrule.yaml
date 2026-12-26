@@ -97,3 +97,30 @@ spec:
       for: 15m
       labels:
         severity: critical
+  - name: kube-state-metrics
+    rules:
+    # The https-main target, which serves the object metrics, drops its
+    # endpoint label; https-self only serves kube-state-metrics' own metrics.
+    - alert: KubeStateMetricsDown
+      annotations:
+        description: Prometheus has not scraped kube-state-metrics for more than 15 minutes, so alerts on Kubernetes object state, such as TalosBackupStale, can't fire.
+        summary: kube-state-metrics is down.
+      expr: absent(up{job="kube-state-metrics", endpoint!="https-self"} == 1)
+      for: 15m
+      labels:
+        severity: critical
+  - name: backups
+    rules:
+    # Kept out of the talos-backup app so that deleting the app doesn't delete
+    # this alert too. The hour covers the app's first sync; KubeStateMetricsDown
+    # covers a missing kube-state-metrics.
+    - alert: TalosBackupCronJobMissing
+      annotations:
+        description: kube-state-metrics reports no talos-backup CronJob in the talos-backup namespace, so no etcd snapshots are being taken and TalosBackupStale can't fire.
+        summary: The talos-backup CronJob is missing.
+      expr: |-
+        absent(kube_cronjob_created{namespace="talos-backup", cronjob="talos-backup"})
+        and on () (sum(up{job="kube-state-metrics", endpoint!="https-self"}) > 0)
+      for: 1h
+      labels:
+        severity: warning
