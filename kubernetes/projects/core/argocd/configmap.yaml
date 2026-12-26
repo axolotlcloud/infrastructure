@@ -37,137 +37,28 @@ data:
     - profile
     - email
   application.resourceTrackingMethod: annotation
-  resource.customizations: |
-    "*.upbound.io/*":
-      health.lua: |
-        health_status = {
-          status = "Progressing",
-          message = "Provisioning ..."
-        }
-
-        local function contains (table, val)
-          for i, v in ipairs(table) do
-            if v == val then
-              return true
-            end
-          end
-          return false
-        end
-
-        local has_no_status = {
-          "ProviderConfig",
-          "ProviderConfigUsage",
-          "StoreConfig"
-        }
-
-        if obj.status == nil and contains(has_no_status, obj.kind) then
-          health_status.status = "Healthy"
-          health_status.message = "Resource is up-to-date."
-          return health_status
-        end
-
-        if obj.status == nil or obj.status.conditions == nil then
-          if obj.kind == "ProviderConfig" and obj.status.users ~= nil then
-            health_status.status = "Healthy"
-            health_status.message = "Resource is in use."
-            return health_status
-          end
-          return health_status
-        end
-
-        for i, condition in ipairs(obj.status.conditions) do
-          if condition.type == "LastAsyncOperation" then
-            if condition.status == "False" then
-              health_status.status = "Degraded"
-              health_status.message = condition.message
-              return health_status
-            end
-          end
-
-          if condition.type == "Synced" then
-            if condition.status == "False" then
-              health_status.status = "Degraded"
-              health_status.message = condition.message
-              return health_status
-            end
-          end
-
-          if condition.type == "Ready" then
-            if condition.status == "True" then
-              health_status.status = "Healthy"
-              health_status.message = "Resource is up-to-date."
-              return health_status
-            end
-          end
-        end
-
-        return health_status
-
-    "*.crossplane.io/*":
-      health.lua: |
-        health_status = {
-          status = "Progressing",
-          message = "Provisioning ..."
-        }
-
-        local function contains (table, val)
-          for i, v in ipairs(table) do
-            if v == val then
-              return true
-            end
-          end
-          return false
-        end
-
-        local has_no_status = {
-          "Composition",
-          "CompositionRevision",
-          "DeploymentRuntimeConfig",
-          "ControllerConfig",
-          "StoreConfig"
-        }
-        if obj.status == nil and contains(has_no_status, obj.kind) then
-            health_status.status = "Healthy"
-            health_status.message = "Resource is up-to-date."
-          return health_status
-        end
-
-        if obj.status == nil or obj.status.conditions == nil then
-          if obj.kind == "ProviderConfig" and obj.status.users ~= nil then
-            health_status.status = "Healthy"
-            health_status.message = "Resource is in use."
-            return health_status
-          end
-          return health_status
-        end
-
-        for i, condition in ipairs(obj.status.conditions) do
-          if condition.type == "LastAsyncOperation" then
-            if condition.status == "False" then
-              health_status.status = "Degraded"
-              health_status.message = condition.message
-              return health_status
-            end
-          end
-
-          if condition.type == "Synced" then
-            if condition.status == "False" then
-              health_status.status = "Degraded"
-              health_status.message = condition.message
-              return health_status
-            end
-          end
-
-          if contains({"Ready", "Healthy", "Offered", "Established"}, condition.type) then
-            if condition.status == "True" then
-              health_status.status = "Healthy"
-              health_status.message = "Resource is up-to-date."
-              return health_status
-            end
-          end
-        end
-
-        return health_status
+  # The built-in check marks HEALTH_WARN as Degraded, which pages as a critical
+  # ArgoCDApplicationDegraded alert. Ceph warns during every planned disruption
+  # (node reboots, OSD restarts, Rook upgrades), so this counts HEALTH_WARN as
+  # Healthy. CephHealthWarning still alerts on warnings and CephHealthError on
+  # errors, and HEALTH_ERR still marks the app Degraded.
+  resource.customizations.health.ceph.rook.io_CephCluster: |
+    local hs = {status = "Progressing", message = "Waiting for status to be reported"}
+    if obj.status == nil then
+      return hs
+    end
+    local health = obj.status.ceph ~= nil and obj.status.ceph.health or nil
+    local state = obj.status.state
+    if health == "HEALTH_ERR" or state == "Error" then
+      hs.status = "Degraded"
+    elseif (health == "HEALTH_OK" or health == "HEALTH_WARN") and (state == "Created" or state == "Connected") then
+      hs.status = "Healthy"
+    end
+    hs.message = "Ceph health is " .. (health or "unknown") .. ", state is " .. (state or "unknown")
+    if obj.status.message ~= nil then
+      hs.message = hs.message .. " - " .. obj.status.message
+    end
+    return hs
 ---
 apiVersion: v1
 kind: ConfigMap
