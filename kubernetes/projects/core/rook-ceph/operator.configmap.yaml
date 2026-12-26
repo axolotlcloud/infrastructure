@@ -422,6 +422,120 @@ data:
   #      limits:
   #        memory: 256Mi
 
+  # Sized from 7-day peaks, with request equal to limit.
+  CSI_RBD_PROVISIONER_RESOURCE: |
+    - name: csi-provisioner
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-resizer
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-attacher
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-snapshotter
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-rbdplugin
+      resource:
+        requests:
+          memory: 64Mi
+        limits:
+          memory: 64Mi
+    - name: log-collector
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+  CSI_RBD_PLUGIN_RESOURCE: |
+    - name: driver-registrar
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-rbdplugin
+      resource:
+        requests:
+          memory: 64Mi
+        limits:
+          memory: 64Mi
+    - name: log-collector
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+  CSI_CEPHFS_PROVISIONER_RESOURCE: |
+    - name: csi-provisioner
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-resizer
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-attacher
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-snapshotter
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-cephfsplugin
+      resource:
+        requests:
+          memory: 64Mi
+        limits:
+          memory: 64Mi
+    - name: log-collector
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+  CSI_CEPHFS_PLUGIN_RESOURCE: |
+    - name: driver-registrar
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+    - name: csi-cephfsplugin
+      resource:
+        requests:
+          memory: 64Mi
+        limits:
+          memory: 64Mi
+    - name: log-collector
+      resource:
+        requests:
+          memory: 32Mi
+        limits:
+          memory: 32Mi
+
   # (Optional) CEPH CSI NFS provisioner resource requirement list, Put here list of resource
   # requests and limits you want to apply for provisioner pod
   # CSI_NFS_PROVISIONER_RESOURCE: |
