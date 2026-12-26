@@ -37,6 +37,25 @@ data:
     - profile
     - email
   application.resourceTrackingMethod: annotation
+  # The built-in check marks HEALTH_WARN as Degraded, which pages as a critical
+  # ArgoCDApplicationDegraded alert. CephHealthWarning already covers warnings.
+  resource.customizations.health.ceph.rook.io_CephCluster: |
+    local hs = {status = "Progressing", message = "Waiting for status to be reported"}
+    if obj.status == nil then
+      return hs
+    end
+    local health = obj.status.ceph ~= nil and obj.status.ceph.health or nil
+    local state = obj.status.state
+    if health == "HEALTH_ERR" or state == "Error" then
+      hs.status = "Degraded"
+    elseif (health == "HEALTH_OK" or health == "HEALTH_WARN") and (state == "Created" or state == "Connected") then
+      hs.status = "Healthy"
+    end
+    hs.message = "Ceph health is " .. (health or "unknown") .. ", state is " .. (state or "unknown")
+    if obj.status.message ~= nil then
+      hs.message = hs.message .. " - " .. obj.status.message
+    end
+    return hs
 ---
 apiVersion: v1
 kind: ConfigMap
