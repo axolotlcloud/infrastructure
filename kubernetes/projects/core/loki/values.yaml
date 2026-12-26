@@ -14,9 +14,10 @@ defaults:
     # Withdraw unready pods from the Services, as with the grafana/loki chart.
     publishNotReadyAddresses: false
 
-backend:
+memberlist:
   service:
-    # Keeps the query-scheduler discovery Service publishing unready backends; this also covers the backend Services.
+    # Let pods join the memberlist ring before they are ready, so a cold start
+    # with abort_if_cluster_join_fails does not abort every Loki process.
     publishNotReadyAddresses: true
 
 loki:
