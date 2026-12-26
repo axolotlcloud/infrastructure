@@ -5,9 +5,10 @@ local grafanaDashboardLabel = 'grafana';
 
 // Talos control-plane nodes mint 10-minute admin certificates for their own
 // API clients, so drop the (0, 1800] bucket from the quantile but keep expired
-// certificates (le="0"). A real certificate goes quiet in its last 30 minutes.
+// certificates (le="0" / le="0.0"). A real certificate goes quiet in its last
+// 30 minutes. Match both integer and float le values for Prometheus 2 and 3.
 local clientCertExpirationExpr(threshold) = |||
-  apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and on (job) histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="0"}[5m]) or clamp_min(rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le!~"0|1800"}[5m]) - on (job, instance) group_left () (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="1800"}[5m]) - on (job, instance) rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le="0"}[5m])), 0))) < %d
+  apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and on (job) histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"0(\\.0)?"}[5m]) or clamp_min(rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le!~"0(\\.0)?|1800(\\.0)?"}[5m]) - on (job, instance) group_left () (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"1800(\\.0)?"}[5m]) - on (job, instance) rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"0(\\.0)?"}[5m])), 0))) < %d
 ||| % threshold;
 
 local kp = (import 'kube-prometheus/main.libsonnet') +
