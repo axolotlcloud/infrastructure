@@ -52,12 +52,13 @@ spec:
       - name: sonarr
         image: lscr.io/linuxserver/sonarr:4.0.20
         imagePullPolicy: IfNotPresent
+        # OOMKilled at 512Mi in a spike shorter than the 30s scrape.
         resources:
           requests:
             cpu: 100m
-            memory: 512Mi
+            memory: 1Gi
           limits:
-            memory: 512Mi
+            memory: 1Gi
         envFrom:
         - configMapRef:
             name: sonarr-config
