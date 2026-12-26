@@ -48,6 +48,11 @@ spec:
   # This configuration will be ignored if `skipUpgradeChecks` is `true`.
   # Default is false.
   upgradeOSDRequiresHealthyPGs: false
+  cephConfig:
+    mon:
+      # Ceph doesn't derive this from the pod limit as it does for OSDs.
+      # 768 MiB keeps the cache autotuner under the 1Gi mon limit.
+      mon_memory_target: "805306368"
   mon:
     # Set the number of mons to be started. Generally recommended to be 3.
     # For highest availability, an odd number of mons should be specified.
@@ -242,10 +247,48 @@ spec:
     #       cpu: "500m"
     #       memory: "1024Mi"
     # The above example requests/limits can also be added to the other components
-    #   mon:
+    # Sized from 7-day peaks. Ceph sets osd_memory_target to 0.8 of the OSD
+    # limit, so 6Gi gives a 4.8 GiB target.
     osd:
+      requests:
+        memory: 6Gi
       limits:
-        memory: 8Gi
+        memory: 6Gi
+    mon:
+      requests:
+        memory: 1Gi
+      limits:
+        memory: 1Gi
+    mgr:
+      requests:
+        memory: 1280Mi
+      limits:
+        memory: 1280Mi
+    mgr-sidecar:
+      requests:
+        memory: 128Mi
+      limits:
+        memory: 128Mi
+    crashcollector:
+      requests:
+        memory: 64Mi
+      limits:
+        memory: 64Mi
+    exporter:
+      requests:
+        memory: 64Mi
+      limits:
+        memory: 64Mi
+    logcollector:
+      requests:
+        memory: 32Mi
+      limits:
+        memory: 32Mi
+    prepareosd:
+      requests:
+        memory: 512Mi
+      limits:
+        memory: 512Mi
   # For OSD it also is a possible to specify requests/limits based on device class
   #   osd-hdd:
   #   osd-ssd:

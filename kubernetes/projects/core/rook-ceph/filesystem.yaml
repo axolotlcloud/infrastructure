@@ -95,13 +95,12 @@ spec:
     # A key/value list of labels
     # labels:
     #  key: value
-    # resources:
-    # The requests and limits set here, allow the filesystem MDS Pod(s) to use half of one CPU core and 1 gigabyte of memory
-    #  limits:
-    #    memory: "1024Mi"
-    #  requests:
-    #    cpu: "500m"
-    #    memory: "1024Mi"
+    # Rook sets mds_cache_memory_limit to half of the limit.
+    resources:
+      requests:
+        memory: 1Gi
+      limits:
+        memory: 1Gi
     priorityClassName: system-cluster-critical
     livenessProbe:
       disabled: false
