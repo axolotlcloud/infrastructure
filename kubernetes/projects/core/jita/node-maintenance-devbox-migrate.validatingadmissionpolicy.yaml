@@ -1,0 +1,42 @@
+# Restricts jita-talos-node-drain VirtualMachineInstanceMigration creates in
+# the devbox namespace to the devbox VMI. Syncs at wave -1 before the wave 2
+# RoleBinding and prunes after it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-talos-node-drain-devbox-migrate
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - name: is-node-drain
+    expression: request.userInfo.username == 'system:serviceaccount:jita-system:jita-talos-node-drain'
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - kubevirt.io
+      apiVersions:
+      - "*"
+      operations:
+      - CREATE
+      resources:
+      - virtualmachineinstancemigrations
+  validations:
+  - expression: has(object.spec) && object.spec.?vmiName.orValue('') == 'devbox'
+    message: jita-talos-node-drain may only create VirtualMachineInstanceMigration objects for the devbox VMI in devbox
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-talos-node-drain-devbox-migrate
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-talos-node-drain-devbox-migrate
+  validationActions:
+  - Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: devbox
