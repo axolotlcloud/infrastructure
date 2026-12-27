@@ -27,6 +27,7 @@
           # Vendored Helm charts and generated manifests.
           "kubernetes/**/charts/**"
           "kubernetes/projects/core/monitoring/kube-prometheus/build.yaml"
+          "kubernetes/projects/core/monitoring-crds/prometheus-operator-crds.yaml"
         ];
 
         programs.nixfmt.enable = true;
