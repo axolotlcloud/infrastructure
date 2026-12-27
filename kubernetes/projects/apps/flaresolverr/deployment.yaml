@@ -13,21 +13,14 @@ spec:
         app: flaresolverr
         istio.io/dataplane-mode: none
     spec:
-      containers:
+      initContainers:
       - name: gluetun
-        image: ghcr.io/qdm12/gluetun
-        imagePullPolicy: Always
-        securityContext:
-          capabilities:
-            add:
-            - NET_ADMIN
-        ports:
-        - containerPort: 9091
         envFrom:
         - configMapRef:
             name: gluetun-config
         - secretRef:
             name: gluetun-secret
+      containers:
       - name: flaresolverr
         image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
         imagePullPolicy: IfNotPresent

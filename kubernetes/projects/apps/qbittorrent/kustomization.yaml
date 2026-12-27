@@ -19,7 +19,6 @@ configMapGenerator:
   envs:
   - ../../../common/gluetun/gluetun.env
   literals:
-  - WIREGUARD_PERSISTENT_KEEPALIVE_INTERVAL=25s
   - FIREWALL_INPUT_PORTS=80
   options:
     disableNameSuffixHash: true

@@ -5,3 +5,8 @@ kind: Component
 images:
 - name: ghcr.io/qdm12/gluetun
   digest: sha256:6de0e8b9654e44b83eb74b78777b5d8acd05d157362bdd990086745a7412a468
+
+patches:
+- path: sidecar.yaml
+  target:
+    kind: Deployment
