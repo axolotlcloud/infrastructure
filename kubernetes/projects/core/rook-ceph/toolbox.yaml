@@ -20,7 +20,7 @@ spec:
       containers:
       - name: rook-ceph-tools
         # Keep in sync with spec.cephVersion.image in cluster.yaml.
-        image: quay.io/ceph/ceph:v19.2.3
+        image: quay.io/ceph/ceph:v19.2.5
         command:
         - /bin/bash
         - -c
