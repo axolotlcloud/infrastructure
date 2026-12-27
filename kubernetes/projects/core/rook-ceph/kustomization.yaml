@@ -6,6 +6,7 @@ resources:
 - https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/crds.yaml
 - https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/operator.yaml
 - https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/csi-operator.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/toolbox.yaml
 - https://github.com/kubernetes-csi/external-snapshotter/client/config/crd?ref=v8.3.0
 - https://github.com/kubernetes-csi/external-snapshotter/deploy/kubernetes/snapshot-controller?ref=v8.3.0
 - https://raw.githubusercontent.com/rook/rook/refs/tags/v1.18.11/deploy/examples/monitoring/rbac.yaml
@@ -25,8 +26,33 @@ resources:
 - ./storageclass-fs.yaml
 - ./storageclass-rbd.yaml
 
+# Run the toolbox on the cluster's Ceph image.
+replacements:
+- source:
+    kind: CephCluster
+    name: rook-ceph
+    fieldPath: spec.cephVersion.image
+  targets:
+  - select:
+      kind: Deployment
+      name: rook-ceph-tools
+    fieldPaths:
+    - spec.template.spec.containers.[name=rook-ceph-tools].image
+
 patches:
 - path: ./operator.configmap.yaml
+- target:
+    kind: Deployment
+    name: rook-ceph-tools
+    namespace: rook-ceph
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/resources
+      value:
+        requests:
+          memory: 256Mi
+        limits:
+          memory: 256Mi
 - target:
     kind: Deployment
     name: ceph-csi-controller-manager
