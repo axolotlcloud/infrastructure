@@ -15,11 +15,12 @@ spec:
         app: qbittorrent
         istio.io/dataplane-mode: none
     spec:
-      containers:
+      initContainers:
       - name: gluetun
         # Built 2026-12-21; no matching version tag.
         image: ghcr.io/qdm12/gluetun@sha256:6de0e8b9654e44b83eb74b78777b5d8acd05d157362bdd990086745a7412a468
         imagePullPolicy: Always
+        restartPolicy: Always
         securityContext:
           capabilities:
             add:
@@ -32,11 +33,28 @@ spec:
             memory: 128Mi
           limits:
             memory: 128Mi
+        startupProbe:
+          exec:
+            command:
+            - /gluetun-entrypoint
+            - healthcheck
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 24
+        livenessProbe:
+          exec:
+            command:
+            - /gluetun-entrypoint
+            - healthcheck
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 4
         envFrom:
         - configMapRef:
             name: qbittorrent-gluetun-config
         - secretRef:
             name: qbittorrent-gluetun-secret
+      containers:
       - name: qbittorrent
         image: lscr.io/linuxserver/qbittorrent:5.3.1
         imagePullPolicy: IfNotPresent
@@ -50,7 +68,34 @@ spec:
         - configMapRef:
             name: qbittorrent-config
         ports:
-        - containerPort: 80
+        - name: http
+          containerPort: 80
+        startupProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 5
+          failureThreshold: 36
+        readinessProbe:
+          tcpSocket:
+            port: http
+          periodSeconds: 10
+        # Restart qBittorrent when gluetun recreates tun0 (its ifindex changes).
+        livenessProbe:
+          exec:
+            command:
+            - /bin/sh
+            - -ec
+            - |
+              nc -z -w 3 localhost "${WEBUI_PORT:-80}" || exit 1
+              [ -r /sys/class/net/tun0/ifindex ] || exit 0
+              cur=$(cat /sys/class/net/tun0/ifindex)
+              if [ ! -f /tmp/tun0-ifindex ]; then
+                printf '%s\n' "$cur" > /tmp/tun0-ifindex
+              fi
+              [ "$cur" = "$(cat /tmp/tun0-ifindex)" ]
+          periodSeconds: 30
+          timeoutSeconds: 5
+          failureThreshold: 2
         volumeMounts:
         - name: config
           mountPath: /config

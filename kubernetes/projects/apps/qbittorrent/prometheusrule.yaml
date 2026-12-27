@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: qbittorrent-alerts
+  namespace: jellyfin
+  labels:
+    prometheus: k8s
+    role: alert-rules
+spec:
+  groups:
+  - name: qbittorrent
+    rules:
+    - alert: QBittorrentVPNTrafficStalled
+      annotations:
+        description: qBittorrent is Ready, but tun0 has received less than 1 KiB/s for 30 minutes (idle DHT baseline is ~9 KiB/s). Check gluetun VPN logs and qBittorrent container restarts.
+        summary: qBittorrent VPN tunnel traffic has stalled.
+      expr: |-
+        (
+          sum by (namespace) (
+            rate(container_network_receive_bytes_total{namespace="jellyfin",pod=~"qbittorrent-.*",interface="tun0"}[15m])
+          )
+          or on (namespace)
+          (max by (namespace) (kube_pod_status_ready{namespace="jellyfin",pod=~"qbittorrent-.*",condition="true"} == 1) * 0)
+        ) < 1024
+        and on (namespace)
+        (max by (namespace) (kube_pod_status_ready{namespace="jellyfin",pod=~"qbittorrent-.*",condition="true"}) == 1)
+      for: 30m
+      labels:
+        severity: warning

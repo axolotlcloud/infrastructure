@@ -6,6 +6,7 @@ resources:
 - ./gluetun.configmap.yaml
 - ./gluetun.sealedsecret.yaml
 - ./httproute.yaml
+- ./prometheusrule.yaml
 - ./qbittorrent-config.volume.yaml
 - ./qbittorrent.configmap.yaml
 - ./service.yaml
