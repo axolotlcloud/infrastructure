@@ -195,6 +195,7 @@ Check `jita grants` before starting to confirm catalog availability. All grants 
 | `devbox-migrate`       | `kubernetes`           | Namespace (`devbox` only)        | `15m` / `1h`  | `approvers`       | Create `VirtualMachineInstanceMigration` for `vmi/devbox` only                                |
 | `namespace-admin`      | `kubernetes`           | Namespace (includes `sensitive`) | `1h` / `4h`   | `admin-approvers` | `ceph` commands in `rook-ceph`, pod restarts in `sensitive` namespaces                        |
 | `node-maintainer`      | `kubernetes`           | None                             | `30m` / `2h`  | `admin-approvers` | `kubectl cordon`, `kubectl drain`, and `kubectl uncordon` (uses `pods/eviction`, honors PDBs) |
+| `cluster-admin`        | `kubernetes`           | None                             | `15m` / `1h`  | `admin-approvers` | Apply an app's CRDs when Argo CD can't compare the app (section 2.11)                         |
 | `talos-cluster-reader` | `talos` (`cert`)       | None                             | `15m` / `30m` | `approvers`       | `os:reader` diagnostics (`version`, `services`, `etcd status/members`, `dmesg`)               |
 | `talos-etcd-snapshot`  | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Controller-managed single-node `EtcdSnapshot`                                                 |
 | `talos-reboot`         | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `1h`  | `admin-approvers` | Controller-managed single-node `Reboot` (`default` or `powercycle`)                           |
@@ -822,6 +823,53 @@ Get the user's explicit go before the third reboot.
 4. Update the baseline at the top of this runbook.
 
 Right after a control-plane node reboots, a `jita request` can fail admission with `failed to find resource referenced by paramKind` for `AccessCatalog` while the API server starts. Retry after a minute.
+
+______________________________________________________________________
+
+### 2.11 Argo CD app stuck on its own CRDs
+
+Argo CD dry-runs every existing object of an app against the cluster's CRDs before it syncs. If one change bumps an app's CRDs and also sets a new field in a custom resource of the same app, the dry-run fails, the app shows a `ComparisonError` such as `.spec.serviceDiscoveryRole: field not declared in schema`, and Argo CD refuses every sync, manual or selective. The `kubernetes-crds` hook catches this before merge for CRDs in the repo. If it gets through, either revert the custom resource change in a pull request, or apply the app's CRDs by hand as below. Sync waves, `SkipDryRunOnMissingResource`, and turning off server-side diff don't help.
+
+1. Confirm the error:
+   ```sh
+   APP=monitoring
+   kubectl -n argocd get applications.argoproj.io "${APP}" \
+     -o jsonpath='{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'
+   ```
+2. From a worktree at `origin/main`, render the app's CRDs and split them by sync option. Argo CD replaces CRDs marked `Replace=true` instead of applying them, so do the same:
+   ```sh
+   DIR=kubernetes/projects/core/${APP}
+   OUT=$(mktemp -d)
+   .github/scripts/check-tools.sh kustomize build --enable-helm --load-restrictor LoadRestrictionsNone "${DIR}" |
+     .github/scripts/check-tools.sh yq 'select(.kind == "CustomResourceDefinition")' >"${OUT}/crds.yaml"
+   .github/scripts/check-tools.sh yq 'select(.metadata.annotations["argocd.argoproj.io/sync-options"] // "" | test("Replace=true"))' \
+     "${OUT}/crds.yaml" >"${OUT}/replace.yaml"
+   .github/scripts/check-tools.sh yq 'select(.metadata.annotations["argocd.argoproj.io/sync-options"] // "" | test("Replace=true") | not)' \
+     "${OUT}/crds.yaml" >"${OUT}/apply.yaml"
+   ```
+3. Apply them under `cluster-admin`. `kubectl replace` fails on a CRD that doesn't exist yet; remove those from `replace.yaml`, since Argo CD creates new CRDs on its own. The server-side apply uses Argo CD's field manager, so Argo CD keeps owning the fields:
+   - **Grant:** `cluster-admin`, no target
+   - **Duration:** `15m`
+   - **Reason:** `"Apply <APP> CRDs from main so Argo CD can compare the app (<field> not declared in schema)"`
+   ```sh
+   jita run cluster-admin 15m "Apply ${APP} CRDs from main so Argo CD can compare the app (<field> not declared in schema)" -- \
+     bash -euo pipefail -c '
+       if [ -s "$1/replace.yaml" ]; then kubectl replace -f "$1/replace.yaml"; fi
+       if [ -s "$1/apply.yaml" ]; then
+         kubectl apply --server-side --force-conflicts --field-manager=argocd-controller -f "$1/apply.yaml"
+       fi
+     ' _ "${OUT}"
+   ```
+4. Hard-refresh the app with `devbox`'s standing access, then check that it compares and syncs:
+   ```sh
+   kubectl -n argocd annotate applications.argoproj.io "${APP}" argocd.argoproj.io/refresh=hard --overwrite
+   kubectl -n argocd get applications.argoproj.io "${APP}"
+   ```
+5. If the same error stays after the CRDs are updated, the application controller may hold a stale schema (argoproj/argo-cd#31180). Restart it with `namespace-admin` in `argocd`:
+   ```sh
+   jita run namespace-admin argocd 15m "Restart the Argo CD application controller to reload ${APP}'s CRD schemas" -- \
+     kubectl -n argocd rollout restart statefulset/argocd-application-controller
+   ```
 
 ______________________________________________________________________
 

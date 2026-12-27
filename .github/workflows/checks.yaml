@@ -41,6 +41,8 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           CONFIG: ${{ matrix.config }}
+          # The kubernetes-crds hook checks custom resources against main's CRDs.
+          KUBERNETES_BASE_REF: HEAD^1
         run: |
           # The checkout is the pull request merged into main, so HEAD^1 is
           # main. Changes to prek, the tools, or a group's own configuration
