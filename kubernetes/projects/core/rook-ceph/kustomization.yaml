@@ -26,17 +26,18 @@ resources:
 - ./storageclass-fs.yaml
 - ./storageclass-rbd.yaml
 
+# The toolbox's image; match spec.cephVersion.image in cluster.yaml.
+images:
+- name: quay.io/ceph/ceph
+  newTag: v19.2.5
+
 patches:
 - path: ./operator.configmap.yaml
-# Match spec.cephVersion.image in cluster.yaml.
 - target:
     kind: Deployment
     name: rook-ceph-tools
     namespace: rook-ceph
   patch: |-
-    - op: replace
-      path: /spec/template/spec/containers/0/image
-      value: quay.io/ceph/ceph:v19.2.5
     - op: add
       path: /spec/template/spec/containers/0/resources
       value:
