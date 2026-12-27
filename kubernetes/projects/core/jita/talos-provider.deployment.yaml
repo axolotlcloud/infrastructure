@@ -19,6 +19,7 @@ spec:
         - --namespace=jita
         - --talos-credential-namespaces=devbox
         - --talos-etcd-snapshot-dir=/var/lib/jita-talos-provider/etcd-snapshots
+        - --talos-node-maintenance=false
         - --leader-elect=true
         - --leader-election-namespace=jita-system
         # jita-controller creates jita-web's notification Lease.
