@@ -19,4 +19,6 @@ if [[ -z ${CHECK_TOOLS:-} ]]; then
   touch -h "$CHECK_TOOLS"
 fi
 
+export KUBECONFORM_KUBERNETES_SCHEMAS=${KUBECONFORM_KUBERNETES_SCHEMAS:-$CHECK_TOOLS/share/kubeconform-schemas/kubernetes}
+export KUBECONFORM_CRDS_CATALOG=${KUBECONFORM_CRDS_CATALOG:-$CHECK_TOOLS/share/kubeconform-schemas/crds-catalog}
 PATH=$CHECK_TOOLS/bin:$PATH exec "$@"

@@ -43,6 +43,55 @@
         url = "https://github.com/yannh/kubeconform/releases/download/v${version}/kubeconform-linux-amd64.tar.gz";
         sha256 = "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883";
       };
+
+      # The cluster's Kubernetes version. Update it with Talos upgrades.
+      kubernetesVersion = "1.33.2";
+
+      # Only the active Kubernetes version is checked out; the full repository
+      # is several gigabytes.
+      kubernetesSchemas = pkgs.fetchFromGitHub {
+        owner = "yannh";
+        repo = "kubernetes-json-schema";
+        rev = "d1c4696e4196b30341bd6831f1eaead0585ce936";
+        sparseCheckout = [ "/v${kubernetesVersion}-standalone-strict" ];
+        hash = "sha256-2tEGAh6IcX+xlVaehDkBKoRmBpY4xUXHmfMHzPYOWjc=";
+      };
+
+      # Only the API groups our manifests use; the full catalog is over 200 MiB.
+      crdsCatalog = pkgs.fetchFromGitHub {
+        owner = "datreeio";
+        repo = "CRDs-catalog";
+        rev = "04af58d740718c4dc719441bf39fb284c784f4a8";
+        sparseCheckout = [
+          "/argocd-image-updater.argoproj.io"
+          "/argoproj.io"
+          "/bitnami.com"
+          "/cdi.kubevirt.io"
+          "/ceph.rook.io"
+          "/cert-manager.io"
+          "/cilium.io"
+          "/external-secrets.io"
+          "/gateway.networking.k8s.io"
+          "/grafana.integreatly.org"
+          "/groupsnapshot.storage.k8s.io"
+          "/kubevirt.io"
+          "/kyverno.io"
+          "/monitoring.coreos.com"
+          "/objectbucket.io"
+          "/pkg.crossplane.io"
+          "/policies.kyverno.io"
+          "/postgresql.cnpg.io"
+          "/redis.redis.opstreelabs.in"
+          "/snapshot.storage.k8s.io"
+        ];
+        hash = "sha256-ydb8f9x8jHetcxFnRji/CHiigIUaLOKa7R0YrQBspgc=";
+      };
+
+      kubeconformSchemas = pkgs.linkFarm "kubeconform-schemas" {
+        "share/kubeconform-schemas/kubernetes" =
+          "${kubernetesSchemas}/v${kubernetesVersion}-standalone-strict";
+        "share/kubeconform-schemas/crds-catalog" = crdsCatalog;
+      };
     in
     {
       packages = {
@@ -56,6 +105,7 @@
             kustomize
             helm
             kubeconform
+            kubeconformSchemas
             pkgs.actionlint
             pkgs.bash
             pkgs.coreutils
@@ -78,6 +128,8 @@
         packages = [ config.packages.check-tools ];
         # check-tools.sh uses these tools instead of building its own copy.
         CHECK_TOOLS = config.packages.check-tools;
+        KUBECONFORM_KUBERNETES_SCHEMAS = "${config.packages.check-tools}/share/kubeconform-schemas/kubernetes";
+        KUBECONFORM_CRDS_CATALOG = "${config.packages.check-tools}/share/kubeconform-schemas/crds-catalog";
       };
     };
 }

@@ -8,11 +8,20 @@ set -euo pipefail
 # kustomize's clones of remote bases run against this repository instead.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX
 
-# The cluster's Kubernetes version. Update it with Talos upgrades.
-kubernetes_version=1.33.2
-crds_catalog_ref=04af58d740718c4dc719441bf39fb284c784f4a8
-# Schemas are pinned by the versions above, so the cache never goes stale.
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/axolotlcloud/kubeconform
+# Local schema directories provided by nixos/modules/checks.nix (via the
+# devShell or .github/scripts/check-tools.sh).
+kubernetes_schemas=${KUBECONFORM_KUBERNETES_SCHEMAS:-}
+crds_catalog=${KUBECONFORM_CRDS_CATALOG:-}
+if [[ -z $kubernetes_schemas || -z $crds_catalog ]]; then
+  echo "KUBECONFORM_KUBERNETES_SCHEMAS and KUBECONFORM_CRDS_CATALOG must be set (run via .github/scripts/check-tools.sh or nix develop ./nixos)." >&2
+  exit 1
+fi
+for dir in "$kubernetes_schemas" "$crds_catalog"; do
+  if [[ ! -d $dir ]]; then
+    echo "kubeconform schema directory not found: $dir" >&2
+    exit 1
+  fi
+done
 
 if (($#)); then
   apps=("$@")
@@ -22,7 +31,6 @@ fi
 
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-mkdir -p "$cache"
 
 checked=0
 failed=()
@@ -37,16 +45,15 @@ for app in "${apps[@]}"; do
     failed+=("$app")
     continue
   fi
-  # CRD kinds come from the datreeio CRDs-catalog. Kinds it lacks are skipped,
-  # as are kinds whose catalog schemas drop nullable fields and unknown fields
-  # that the cluster's CRDs allow.
+  # Core schemas come from yannh/kubernetes-json-schema and CRD schemas come
+  # from datreeio/CRDs-catalog, both pinned in nixos/modules/checks.nix. Kinds
+  # absent from either set are skipped, as are kinds whose catalog schemas drop
+  # nullable fields and unknown fields that the cluster's CRDs allow.
   if ! kubeconform -strict -summary -output text \
-    -kubernetes-version "$kubernetes_version" \
     -skip SealedSecret,CephCluster,CephObjectStore \
-    -schema-location default \
-    -schema-location "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$crds_catalog_ref/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+    -schema-location "$kubernetes_schemas/{{.ResourceKind}}{{.KindSuffix}}.json" \
+    -schema-location "$crds_catalog/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
     -ignore-missing-schemas \
-    -cache "$cache" \
     "$manifest"; then
     echo "kubeconform failed: $app"
     failed+=("$app")

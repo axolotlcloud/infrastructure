@@ -36,22 +36,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Read kubeconform schema versions
-        id: schema
-        if: matrix.group == 'kubernetes'
-        run: |
-          script=.github/scripts/kubernetes-check-apps.sh
-          version=$(sed -n 's/^kubernetes_version=//p' "$script")
-          catalog_ref=$(sed -n 's/^crds_catalog_ref=//p' "$script")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "catalog_ref=$catalog_ref" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        if: matrix.group == 'kubernetes'
-        with:
-          path: ~/.cache/axolotlcloud/kubeconform
-          key: kubeconform-${{ steps.schema.outputs.version }}-${{ steps.schema.outputs.catalog_ref }}-${{ hashFiles('.github/scripts/kubernetes-check-apps.sh') }}
-          restore-keys: |
-            kubeconform-${{ steps.schema.outputs.version }}-${{ steps.schema.outputs.catalog_ref }}-
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: Run prek
         env:
