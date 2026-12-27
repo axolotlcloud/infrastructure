@@ -10,6 +10,9 @@ default_stages = ["pre-commit"]
 # Formatting rewrites files, so it runs before anything reads them.
 format = 0
 check = 10
+# Runs after kubernetes-apps, so it reuses the Helm charts that hook pulled
+# instead of pulling into the same directories at the same time.
+crds = 20
 
 [[repos]]
 repo = "local"
@@ -33,6 +36,18 @@ priority = "check"
 language = "system"
 shell = "bash"
 entry = '.github/scripts/kubernetes-changed-apps.sh --files "$@" | .github/scripts/check-tools.sh .github/scripts/kubernetes-check-apps.sh'
+files = '^(kubernetes/|\.github/scripts/kubernetes-)'
+include_deleted = true
+require_serial = true
+
+[[repos.hooks]]
+id = "kubernetes-crds"
+name = "Check custom resources against the base branch's CRDs"
+groups = ["kubernetes"]
+priority = "crds"
+language = "system"
+shell = "bash"
+entry = '.github/scripts/kubernetes-changed-apps.sh --files "$@" | .github/scripts/check-tools.sh python3 .github/scripts/kubernetes-check-crds.py'
 files = '^(kubernetes/|\.github/scripts/kubernetes-)'
 include_deleted = true
 require_serial = true
