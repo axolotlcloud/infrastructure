@@ -23,6 +23,7 @@ securityContext:
     - FOWNER
     - SETGID
     - SETUID
+    - SYSLOG
     cleanCiliumState:
     # Used in iptables. Consider removing once we are iptables-free
     # - SYS_MODULE
@@ -35,6 +36,13 @@ bgpControlPlane:
   enabled: true
 cni:
   exclusive: false
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: ~
+      memory: 128Mi
 enableRuntimeDeviceDetection: true
 enableCiliumEndpointSlice: false
 gatewayAPI:
