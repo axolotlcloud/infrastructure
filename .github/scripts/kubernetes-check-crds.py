@@ -6,7 +6,9 @@ schemas before it syncs anything. A CR that uses a field or version its CRD
 gains in the same change fails that dry-run and blocks the whole app. This
 renders each app the way Argo CD does, at the base ref and in the working
 tree, and validates every custom resource in the working tree against the CRDs
-the affected apps render at the base.
+the affected apps render at the base. Existing custom resources are also checked
+against the working tree's CRDs, which catches a CRD change that drops a field
+or version they still use.
 
 Reads app directories from the arguments or, without arguments, from stdin.
 The base ref is $KUBERNETES_BASE_REF, else origin/main, else main. Run from the
@@ -109,13 +111,14 @@ def undeclared(value, schema, path):
         props = schema.get("properties")
         extra = schema.get("additionalProperties")
         for key, child in value.items():
-            if props is not None and key in props:
+            # Embedded resources may declare metadata without its fields.
+            if schema.get("x-kubernetes-embedded-resource") and key in ("apiVersion", "kind", "metadata"):
+                continue
+            elif props is not None and key in props:
                 out += undeclared(child, props[key], f"{path}.{key}")
             elif isinstance(extra, dict):
                 out += undeclared(child, extra, f"{path}.{key}")
             elif extra is True or schema.get("x-kubernetes-preserve-unknown-fields"):
-                continue
-            elif schema.get("x-kubernetes-embedded-resource") and key in ("apiVersion", "kind", "metadata"):
                 continue
             elif props is None and schema.get("type") != "object":
                 continue
@@ -128,14 +131,14 @@ def undeclared(value, schema, path):
 
 
 def problems(obj, crd, at):
-    """Lists the ways a custom resource doesn't fit a CRD."""
+    """Maps each way a custom resource doesn't fit a CRD to its message."""
     version = obj["apiVersion"].split("/", 1)[1]
     served = {v["name"]: v for v in crd["spec"]["versions"] if v.get("served")}
     if version not in served:
-        return [f"version {version} isn't served by the CRD {at} (serves {', '.join(served)})"]
+        return {"version": f"version {version} isn't served by the CRD {at} (serves {', '.join(served) or 'none'})"}
     schema = served[version].get("schema", {}).get("openAPIV3Schema")
     top = {k: v for k, v in obj.items() if k not in ("apiVersion", "kind", "metadata")}
-    return [f"{field} isn't declared by the CRD {at}" for field in undeclared(top, schema, "")]
+    return {field: f"{field} isn't declared by the CRD {at}" for field in undeclared(top, schema, "")}
 
 
 def main():
@@ -188,31 +191,34 @@ def main():
                     spec = obj["spec"]
                     head_crds[(spec["group"], spec["names"]["kind"])] = obj
 
-        errors, ordering = 0, False
+        errors, ordering, dropped = 0, False, False
         for app, objs in head_objs.items():
             skipped = set()
             for obj in objs:
                 group, kind = group_kind(obj)
-                # Argo CD dry-runs existing objects against the cluster's CRDs,
-                # which match the base. It creates new objects after applying
-                # the CRDs in the same sync.
-                exists = identity(obj) in base_ids
-                crd, at = base_crds.get((group, kind)), f"at {short}"
-                if not exists and (group, kind) in head_crds:
-                    crd, at = head_crds[(group, kind)], "in the working tree"
-                if crd is None:
+                base_crd, head_crd = base_crds.get((group, kind)), head_crds.get((group, kind))
+                if base_crd is None and head_crd is None:
                     if not builtin(group):
                         skipped.add(f"{kind}.{group}")
                     continue
-                found = problems(obj, crd, at)
+                # Argo CD dry-runs existing objects against the cluster's CRDs,
+                # which match the base, and they must still fit once the
+                # working tree's CRDs apply. It creates new objects after
+                # applying the CRDs in the same sync.
+                exists = identity(obj) in base_ids
+                at_base = problems(obj, base_crd, f"at {short}") if base_crd and (exists or not head_crd) else {}
+                at_head = problems(obj, head_crd, "in the working tree") if head_crd else {}
+                found = list(at_base.values()) + [m for k, m in at_head.items() if k not in at_base]
                 meta = obj.get("metadata", {})
                 name = f"{meta['namespace']}/{meta['name']}" if meta.get("namespace") else meta.get("name", "")
                 for problem in found:
                     print(f"{app}: {kind} {name} ({obj['apiVersion']}): {problem}")
                 errors += len(found)
-                # The CRD in the working tree has what the base's lacks.
-                if found and exists and (group, kind) in head_crds:
-                    ordering |= len(problems(obj, head_crds[(group, kind)], at)) < len(found)
+                if exists and base_crd and head_crd:
+                    # The CRD in the working tree has what the base's lacks.
+                    ordering |= any(k not in at_head for k in at_base)
+                    # The CRD in the working tree lacks what the base's has.
+                    dropped |= any(k not in at_base for k in at_head)
             if skipped:
                 print(f"{app}: CRDs not in the affected apps, not checked: {', '.join(sorted(skipped))}")
 
@@ -222,6 +228,11 @@ def main():
             print(
                 "Argo CD can't compare an app while an existing object uses a field or version its CRD"
                 " doesn't have yet. Land the CRD change first, then the custom resources that use it."
+            )
+        if dropped:
+            print(
+                "The CRD change drops a field or version that an existing object still uses."
+                " Change the custom resources first, or in the same change."
             )
         if failed:
             print("Failed apps:")
