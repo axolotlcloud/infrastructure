@@ -23,7 +23,6 @@ securityContext:
     - FOWNER
     - SETGID
     - SETUID
-    # Added to the chart defaults in 1.19 so the agent can read dmesg for troubleshooting.
     - SYSLOG
     cleanCiliumState:
     # Used in iptables. Consider removing once we are iptables-free
@@ -37,9 +36,13 @@ bgpControlPlane:
   enabled: true
 cni:
   exclusive: false
-  # Explicit null deletes the chart default limits added in 1.19, keeping the existing requests.
   resources:
-    limits: ~
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: ~
+      memory: 128Mi
 enableRuntimeDeviceDetection: true
 enableCiliumEndpointSlice: false
 gatewayAPI:
