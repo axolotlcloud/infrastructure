@@ -4,6 +4,9 @@ metadata:
   name: opencloud
   namespace: opencloud
 spec:
+  # Embedded NATS and the Bleve index on the RWX volume allow only one server pod.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: opencloud
