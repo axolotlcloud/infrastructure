@@ -15,10 +15,7 @@ patches:
       value: Replace=true
 - target:
     kind: Namespace
-  patch: |-
-    - op: add
-      path: /metadata/labels/istio.io~1dataplane-mode
-      value: ambient
+  path: ../../../common/istio/ambient-namespace.patch.yaml
 - target:
     kind: Namespace
   path: ../../../common/jita/sensitive-namespace.patch.yaml
