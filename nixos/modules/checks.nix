@@ -43,10 +43,66 @@
         url = "https://github.com/yannh/kubeconform/releases/download/v${version}/kubeconform-linux-amd64.tar.gz";
         sha256 = "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883";
       };
+
+      # A Kubernetes bump updates kubernetesVersion, kubernetesSchemas.rev, and
+      # kubernetesSchemas.hash together.
+      kubernetesVersion = "1.33.2";
+
+      # To refresh: bump rev (`git ls-remote https://github.com/yannh/kubernetes-json-schema HEAD`),
+      # clear hash, and run `nix build --no-link ./nixos#kubeconform-schemas`.
+      kubernetesSchemas = pkgs.fetchFromGitHub {
+        owner = "yannh";
+        repo = "kubernetes-json-schema";
+        rev = "d1c4696e4196b30341bd6831f1eaead0585ce936"; # 2026-12-17
+        sparseCheckout = [ "/v${kubernetesVersion}-standalone-strict" ];
+        hash = "sha256-2tEGAh6IcX+xlVaehDkBKoRmBpY4xUXHmfMHzPYOWjc=";
+      };
+
+      # To refresh or add a group: bump rev (`git ls-remote https://github.com/datreeio/CRDs-catalog HEAD`)
+      # or update sparseCheckout, clear hash, and run `nix build --no-link ./nixos#kubeconform-schemas`.
+      crdsCatalog = pkgs.fetchFromGitHub {
+        owner = "datreeio";
+        repo = "CRDs-catalog";
+        rev = "04af58d740718c4dc719441bf39fb284c784f4a8"; # 2026-11-22
+        sparseCheckout = [
+          "/argocd-image-updater.argoproj.io"
+          "/argoproj.io"
+          "/bitnami.com"
+          "/cdi.kubevirt.io"
+          "/ceph.rook.io"
+          "/cert-manager.io"
+          "/cilium.io"
+          "/extensions.istio.io"
+          "/external-secrets.io"
+          "/gateway.networking.k8s.io"
+          "/grafana.integreatly.org"
+          "/groupsnapshot.storage.k8s.io"
+          "/kubevirt.io"
+          "/kyverno.io"
+          "/monitoring.coreos.com"
+          "/objectbucket.io"
+          "/pkg.crossplane.io"
+          "/policies.kyverno.io"
+          "/postgresql.cnpg.io"
+          "/redis.redis.opstreelabs.in"
+          "/snapshot.storage.k8s.io"
+        ];
+        hash = "sha256-qn7GXaU4fS9ACulPZI+ht0lVZNOgylruDTl7oeBwpuk=";
+      };
+
+      kubeconform-schemas = pkgs.linkFarm "kubeconform-schemas" {
+        kubernetes = "${kubernetesSchemas}/v${kubernetesVersion}-standalone-strict";
+        crds-catalog = crdsCatalog;
+      };
     in
     {
       packages = {
-        inherit kustomize helm kubeconform;
+        inherit
+          kustomize
+          helm
+          kubeconform
+          kubeconform-schemas
+          ;
 
         check-tools = pkgs.buildEnv {
           name = "check-tools";
