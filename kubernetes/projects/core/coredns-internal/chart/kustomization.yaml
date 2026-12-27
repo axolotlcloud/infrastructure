@@ -6,14 +6,5 @@ helmCharts:
   namespace: coredns-internal
   name: k8s-gateway
   repo: oci://codeberg.org/k8s-gateway/charts
-  version: 3.7.2
+  version: 4.0.1
   valuesFile: values.yaml
-
-# The chart's templates don't set metadata.namespace
-patches:
-- target:
-    kind: (ServiceAccount|ConfigMap|Service|Deployment)
-  patch: |-
-    - op: add
-      path: /metadata/namespace
-      value: coredns-internal
