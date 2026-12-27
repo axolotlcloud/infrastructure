@@ -44,24 +44,26 @@
         sha256 = "9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883";
       };
 
-      # The cluster's Kubernetes version. Update it with Talos upgrades.
+      # A Kubernetes bump updates kubernetesVersion, kubernetesSchemas.rev, and
+      # kubernetesSchemas.hash together.
       kubernetesVersion = "1.33.2";
 
-      # Only the active Kubernetes version is checked out; the full repository
-      # is several gigabytes.
+      # To refresh: bump rev (`git ls-remote https://github.com/yannh/kubernetes-json-schema HEAD`),
+      # clear hash, and run `nix build --no-link ./nixos#kubeconform-schemas`.
       kubernetesSchemas = pkgs.fetchFromGitHub {
         owner = "yannh";
         repo = "kubernetes-json-schema";
-        rev = "d1c4696e4196b30341bd6831f1eaead0585ce936";
+        rev = "d1c4696e4196b30341bd6831f1eaead0585ce936"; # 2026-12-17
         sparseCheckout = [ "/v${kubernetesVersion}-standalone-strict" ];
         hash = "sha256-2tEGAh6IcX+xlVaehDkBKoRmBpY4xUXHmfMHzPYOWjc=";
       };
 
-      # Only the API groups our manifests use; the full catalog is over 200 MiB.
+      # To refresh or add a group: bump rev (`git ls-remote https://github.com/datreeio/CRDs-catalog HEAD`)
+      # or update sparseCheckout, clear hash, and run `nix build --no-link ./nixos#kubeconform-schemas`.
       crdsCatalog = pkgs.fetchFromGitHub {
         owner = "datreeio";
         repo = "CRDs-catalog";
-        rev = "04af58d740718c4dc719441bf39fb284c784f4a8";
+        rev = "04af58d740718c4dc719441bf39fb284c784f4a8"; # 2026-11-22
         sparseCheckout = [
           "/argocd-image-updater.argoproj.io"
           "/argoproj.io"
@@ -70,6 +72,7 @@
           "/ceph.rook.io"
           "/cert-manager.io"
           "/cilium.io"
+          "/extensions.istio.io"
           "/external-secrets.io"
           "/gateway.networking.k8s.io"
           "/grafana.integreatly.org"
@@ -84,18 +87,22 @@
           "/redis.redis.opstreelabs.in"
           "/snapshot.storage.k8s.io"
         ];
-        hash = "sha256-ydb8f9x8jHetcxFnRji/CHiigIUaLOKa7R0YrQBspgc=";
+        hash = "sha256-qn7GXaU4fS9ACulPZI+ht0lVZNOgylruDTl7oeBwpuk=";
       };
 
-      kubeconformSchemas = pkgs.linkFarm "kubeconform-schemas" {
-        "share/kubeconform-schemas/kubernetes" =
-          "${kubernetesSchemas}/v${kubernetesVersion}-standalone-strict";
-        "share/kubeconform-schemas/crds-catalog" = crdsCatalog;
+      kubeconform-schemas = pkgs.linkFarm "kubeconform-schemas" {
+        kubernetes = "${kubernetesSchemas}/v${kubernetesVersion}-standalone-strict";
+        crds-catalog = crdsCatalog;
       };
     in
     {
       packages = {
-        inherit kustomize helm kubeconform;
+        inherit
+          kustomize
+          helm
+          kubeconform
+          kubeconform-schemas
+          ;
 
         check-tools = pkgs.buildEnv {
           name = "check-tools";
@@ -105,7 +112,6 @@
             kustomize
             helm
             kubeconform
-            kubeconformSchemas
             pkgs.actionlint
             pkgs.bash
             pkgs.coreutils
@@ -128,8 +134,6 @@
         packages = [ config.packages.check-tools ];
         # check-tools.sh uses these tools instead of building its own copy.
         CHECK_TOOLS = config.packages.check-tools;
-        KUBECONFORM_KUBERNETES_SCHEMAS = "${config.packages.check-tools}/share/kubeconform-schemas/kubernetes";
-        KUBECONFORM_CRDS_CATALOG = "${config.packages.check-tools}/share/kubeconform-schemas/crds-catalog";
       };
     };
 }
