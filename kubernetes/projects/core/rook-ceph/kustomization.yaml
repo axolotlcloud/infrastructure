@@ -24,6 +24,7 @@ resources:
 - ./storageclass-bucket-private.yaml
 - ./storageclass-fs.yaml
 - ./storageclass-rbd.yaml
+- ./toolbox.yaml
 
 patches:
 - path: ./operator.configmap.yaml
