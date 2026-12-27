@@ -3,9 +3,21 @@ kind: Kustomization
 
 resources:
 - ./deployment.yaml
-- ./gluetun.configmap.yaml
 - ./gluetun.sealedsecret.yaml
 - ./httproute.yaml
 - ./sonarr-config.volume.yaml
 - ./sonarr.configmap.yaml
 - ./service.yaml
+
+components:
+- ../../../common/gluetun
+
+configMapGenerator:
+- name: sonarr-gluetun-config
+  namespace: jellyfin
+  envs:
+  - ../../../common/gluetun/gluetun.env
+  literals:
+  - FIREWALL_INPUT_PORTS=8989
+  options:
+    disableNameSuffixHash: true

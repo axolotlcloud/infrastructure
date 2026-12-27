@@ -3,10 +3,23 @@ kind: Kustomization
 
 resources:
 - ./deployment.yaml
-- ./gluetun.configmap.yaml
 - ./gluetun.sealedsecret.yaml
 - ./httproute.yaml
 - ./prometheusrule.yaml
 - ./qbittorrent-config.volume.yaml
 - ./qbittorrent.configmap.yaml
 - ./service.yaml
+
+components:
+- ../../../common/gluetun
+
+configMapGenerator:
+- name: qbittorrent-gluetun-config
+  namespace: jellyfin
+  envs:
+  - ../../../common/gluetun/gluetun.env
+  literals:
+  - WIREGUARD_PERSISTENT_KEEPALIVE_INTERVAL=25s
+  - FIREWALL_INPUT_PORTS=80
+  options:
+    disableNameSuffixHash: true
