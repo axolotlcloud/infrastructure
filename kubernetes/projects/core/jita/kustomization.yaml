@@ -83,11 +83,7 @@ patches:
       namespace: jita
 - target:
     kind: Namespace
-  patch: |
-    - op: add
-      path: /metadata/labels
-      value:
-        istio.io/dataplane-mode: ambient
+  path: ../../../common/istio/ambient-namespace.patch.yaml
 # jita-talos-manifest-sync may only hold its RBAC while the admission policy
 # that bounds it is enforcing: the policy syncs first, the bindings that grant
 # the RBAC sync last, and pruning removes them in the reverse order. Add or
