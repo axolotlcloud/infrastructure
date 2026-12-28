@@ -20,5 +20,3 @@ configMapGenerator:
   - ../../../common/gluetun/gluetun.env
   literals:
   - FIREWALL_INPUT_PORTS=9696
-  options:
-    disableNameSuffixHash: true
