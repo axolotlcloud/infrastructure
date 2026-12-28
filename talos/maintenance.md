@@ -14,7 +14,7 @@ Axolotl Cloud runs three hyperconverged bare-metal control-plane nodes (`allowSc
 | `axolotl-1` | `10.0.10.11` | Control plane, etcd, Ceph OSDs |
 | `axolotl-2` | `10.0.10.12` | Control plane, etcd, Ceph OSDs |
 
-- **Current baseline:** Talos `v1.11.6`, Kubernetes `v1.33.2`, etcd `v3.6.18` (pinned by `cluster.etcd.image` in `talos/controlplane-patch-x.yaml`), Secure Boot (`systemd-boot` UKIs), TPM2-bound LUKS2 encryption on `STATE` and `EPHEMERAL`, CNI `none` (Cilium), and `kube-proxy` disabled.
+- **Current baseline:** Talos `v1.12.12`, Kubernetes `v1.34.13`, etcd `v3.6.18` (pinned by `cluster.etcd.image` in `talos/controlplane-patch-x.yaml`), Secure Boot (`systemd-boot` UKIs), TPM2-bound LUKS2 encryption on `STATE` and `EPHEMERAL`, CNI `none` (Cilium), and `kube-proxy` disabled.
 - **Pinned Image Factory schematic:** `factory.talos.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:<tag>`.
 - **Talos provider two-tier boundary:**
   - **Tier 1 (`mode: cert`):** Mints short-lived Ed25519 client certificates signed by `jita-system/jita-talos-ca` for `os:reader`, delivered via `Secret` into namespace `devbox` (`--talos-credential-namespaces=devbox`). The provider rejects `os:impersonator`, `os:etcd:backup`, and `os:operator` on every grant, and `os:admin` on every grant except `talos-break-glass` (section 2.9). `target: Required` only sets client defaults (`Default node (cluster-wide)`), not a single-node security boundary, because Talos `apid` forwards RPCs across nodes.
@@ -749,7 +749,7 @@ Get the user's explicit go before the third reboot.
 4. Turn off the Ceph balancer and set `noout` (Section 2.3, Step 2). Keep both for the whole pass.
 5. Download a `talosctl` that matches the nodes' Talos version. A newer client re-encodes the machine config, so its `patch --dry-run` can show changes that have nothing to do with the pin.
    ```sh
-   TALOS_VERSION=v1.11.6
+   TALOS_VERSION=v1.12.12
    URL="https://github.com/siderolabs/talos/releases/download/${TALOS_VERSION}"
    mkdir -p ~/bin
    curl -fsSLo ~/bin/talosctl-${TALOS_VERSION} "${URL}/talosctl-linux-amd64"
@@ -764,7 +764,7 @@ Get the user's explicit go before the third reboot.
    ```sh
    NODE=axolotl-1 NODE_IP=10.0.10.11
    ETCD_IMAGE=gcr.io/etcd-development/etcd:v3.6.18
-   TALOSCTL=~/bin/talosctl-v1.11.6
+   TALOSCTL=~/bin/talosctl-v1.12.12
    jita run talos-break-glass 10m \
      "Stage the etcd pin on ${NODE} (${NODE_IP}): image pull ${ETCD_IMAGE}, then patch machineconfig --mode=no-reboot (dry run first), changing only cluster.etcd.image" -- \
      bash -uo pipefail -c '
