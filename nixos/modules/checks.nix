@@ -5,7 +5,7 @@
   perSystem =
     { config, pkgs, ... }:
     let
-      # Upstream release binaries, so builds match Argo CD v3.5.13
+      # Upstream release binaries, so builds match Argo CD v3.6.7
       # (hack/tool-versions.sh) rather than whatever nixpkgs ships.
       release =
         {
@@ -31,9 +31,9 @@
 
       helm = release rec {
         pname = "helm";
-        version = "4.2.1";
+        version = "4.3.3";
         url = "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz";
-        sha256 = "479dca836e5b45e8bd222400c5591b0e3a647378f03ff96597180db97c17fdae";
+        sha256 = "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656";
         path = "linux-amd64/helm";
       };
 
