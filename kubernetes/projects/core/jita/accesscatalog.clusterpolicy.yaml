@@ -231,6 +231,8 @@ spec:
               endpoints: *talos-nodes
               allowedImagePattern: '^factory\.talos\.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1\.[0-9]+\.[0-9]+$'
               maxMinorStep: 1
+              # Raise one Talos hop at a time; merging the bump approves that hop.
+              maxVersion: v1.12.12
           - name: talos-upgrade-k8s
             provider: talos
             target: Required

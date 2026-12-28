@@ -199,7 +199,7 @@ Check `jita grants` before starting to confirm catalog availability. All grants 
 | `talos-cluster-reader` | `talos` (`cert`)       | None                             | `15m` / `30m` | `approvers`       | `os:reader` diagnostics (`version`, `services`, `etcd status/members`, `dmesg`)               |
 | `talos-etcd-snapshot`  | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Controller-managed single-node `EtcdSnapshot`                                                 |
 | `talos-reboot`         | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `1h`  | `admin-approvers` | Controller-managed single-node `Reboot` (`default` or `powercycle`)                           |
-| `talos-upgrade-os`     | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed single-node `UpgradeOS` (pinned Secure Boot schematic, `maxMinorStep: 1`)  |
+| `talos-upgrade-os`     | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Single-node `UpgradeOS` (pinned Secure Boot schematic, `maxMinorStep: 1`, `maxVersion`)       |
 | `talos-upgrade-k8s`    | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `2h`  | `admin-approvers` | Controller-managed `UpgradeK8s`: control plane, kubelets, then bootstrap manifests (CoreDNS)  |
 | `talos-rollback`       | `talos` (`controller`) | `<tu>@<uid>`                     | `30m` / `1h`  | `admin-approvers` | Controller-managed single-node `Rollback` to the Talos version before an `UpgradeOS`          |
 | `talos-clear-fence`    | `talos` (`controller`) | `<tu>@<uid>`                     | `15m` / `30m` | `admin-approvers` | Human-approved `ClearFence` to release a held dispatch fence                                  |
@@ -434,7 +434,7 @@ ______________________________________________________________________
 Rules for rolling Talos OS upgrades:
 
 - Upgrade Talos OS and Kubernetes in separate passes. Finish all three nodes on the target Talos version and confirm full cluster health before starting `UpgradeK8s`.
-- Step at most one minor version at a time (e.g., `v1.11.x` to `v1.12.x`; enforced by `maxMinorStep: 1`). Confirm `talos/controlplane-patch-x.yaml` preserves `/etc/cri/conf.d/20-customization.part` (`device_ownership_from_security_context = true`) if machine configs are updated.
+- Step at most one minor version at a time (e.g., `v1.11.x` to `v1.12.x`; enforced by `maxMinorStep: 1`), and no higher than the grant's `maxVersion`. Raising `maxVersion` in `kubernetes/projects/core/jita/accesscatalog.clusterpolicy.yaml` is how a maintainer approves the next hop, so land that change before the pass. Confirm `talos/controlplane-patch-x.yaml` preserves `/etc/cri/conf.d/20-customization.part` (`device_ownership_from_security_context = true`) if machine configs are updated.
 - Create one `TalosUpgrade` per node (`nodes: [<node>]`) so each node gets its own human approval and full drain, uncordon, Ceph, and ambient-mesh gate between nodes.
 - Keep `etcd` pinned (`cluster.etcd.image`) through an OS pass so the OS upgrade doesn't also change `etcd`, and move `etcd` in its own pass (section 2.10).
 - Choose the node order from `etcd` leadership, the `devbox` host, and CNPG primary placement (sections 1.2, 1.1, and 1.4). The first node is a canary: not the `etcd` leader, not the `devbox` host, and no CNPG primaries. The `devbox` host and the `etcd` leader go last. Recheck before each node, because leadership and primaries move during a pass.
@@ -451,7 +451,7 @@ Rules for rolling Talos OS upgrades:
 1. If `vmi/devbox` is on `NODE`, live-migrate it off `NODE` first using `devbox-migrate` (Section 2.3, Step 1).
 2. Re-run the Section 1.7 PDB and drain-readiness checks for `NODE`. Cordon `NODE` (and the nodes not yet upgraded, if an upgraded node can take the CNPG primaries), drain `NODE` without `--disable-eviction`, and uncordon those nodes once the evicted primaries are `Ready` (Section 2.3, Step 3; reason `"Cordon and drain <NODE> before Talos upgrade to <TARGET_TAG>"`).
    - Even though Talos `MachineService/Upgrade` attempts a drain with a 5-minute timeout, pre-draining keeps the CNPG primaries' graceful shutdown and the drain checks under our control.
-3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, and etcd quorum):
+3. Create a single-node `UpgradeOS` `TalosUpgrade` using the pinned Secure Boot schematic (no `@sha256:...` digest; the controller enforces `Preserve: true`, `Stage: false`, `Force: false`, `allowedImagePattern`, `maxMinorStep: 1`, `maxVersion`, and etcd quorum):
    - **Grant:** `talos-upgrade-os`
    - **Target:** `"${TU_NAME}@${TU_UID}"`
    - **Duration:** `45m`
