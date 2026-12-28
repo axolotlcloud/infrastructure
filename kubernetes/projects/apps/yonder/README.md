@@ -27,7 +27,7 @@ Check the backups (point-in-time recovery covers the last 14 days):
 
 ```bash
 kubectl -n yonder get backup
-kubectl -n yonder get cluster postgres -o jsonpath='{.status.firstRecoverabilityPoint}{"\n"}{.status.lastSuccessfulBackup}{"\n"}'
+kubectl -n yonder get objectstores.barmancloud.cnpg.io yonder-backups -o jsonpath='{.status.serverRecoveryWindow}{"\n"}'
 ```
 
 Media isn't in these backups; the bucket keeps 14 days of old versions.
