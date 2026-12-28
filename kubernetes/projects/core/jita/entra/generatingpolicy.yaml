@@ -35,4 +35,4 @@ spec:
           name: jita-web-client-id
           namespace: jita-system
         data:
-          client-id: (( object.status.atProvider.applicationId ))
+          client-id: (( object.status.atProvider.clientId ))
