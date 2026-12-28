@@ -26,6 +26,12 @@ spec:
         - --web-notification-lease=
         - --health-probe-bind-address=:8081
         - --metrics-bind-address=0
+        # Streaming a ~130 MB etcd snapshot to the PVC OOM-killed it at 128Mi.
+        resources:
+          requests:
+            memory: 512Mi
+          limits:
+            memory: 512Mi
         volumeMounts:
         - name: etcd-snapshots
           mountPath: /var/lib/jita-talos-provider/etcd-snapshots
