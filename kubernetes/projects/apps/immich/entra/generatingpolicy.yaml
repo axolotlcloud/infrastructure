@@ -35,5 +35,5 @@ spec:
           namespace: immich
         type: Opaque
         stringData:
-          clientId: (( object.status.atProvider.applicationId ))
+          clientId: (( object.status.atProvider.clientId ))
           issuerUrl: https://login.microsoftonline.com/(( object.status.atProvider.applicationTenantId ))/v2.0

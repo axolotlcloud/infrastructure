@@ -34,5 +34,5 @@ spec:
           name: sure-oidc-config
           namespace: sure
         data:
-          OIDC_CLIENT_ID: (( object.status.atProvider.applicationId ))
+          OIDC_CLIENT_ID: (( object.status.atProvider.clientId ))
           OIDC_ISSUER: https://login.microsoftonline.com/(( object.status.atProvider.applicationTenantId ))/v2.0
