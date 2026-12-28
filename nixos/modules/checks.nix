@@ -46,7 +46,7 @@
 
       # A Kubernetes bump updates kubernetesVersion, kubernetesSchemas.rev, and
       # kubernetesSchemas.hash together.
-      kubernetesVersion = "1.33.2";
+      kubernetesVersion = "1.34.13";
 
       # To refresh: bump rev (`git ls-remote https://github.com/yannh/kubernetes-json-schema HEAD`),
       # clear hash, and run `nix build --no-link ./nixos#kubeconform-schemas`.
@@ -55,7 +55,7 @@
         repo = "kubernetes-json-schema";
         rev = "d1c4696e4196b30341bd6831f1eaead0585ce936"; # 2026-12-17
         sparseCheckout = [ "/v${kubernetesVersion}-standalone-strict" ];
-        hash = "sha256-2tEGAh6IcX+xlVaehDkBKoRmBpY4xUXHmfMHzPYOWjc=";
+        hash = "sha256-+GOE67HSoSsfzlThB2fB/lZAkJmbTl3YnrrrZw5I7Zg=";
       };
 
       # To refresh or add a group: bump rev (`git ls-remote https://github.com/datreeio/CRDs-catalog HEAD`)
