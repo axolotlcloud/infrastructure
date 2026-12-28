@@ -29,6 +29,7 @@ rules:
   - apiextensions.crossplane.io
   - argocd-image-updater.argoproj.io
   - argoproj.io
+  - barmancloud.cnpg.io
   - bitnami.com
   - cdi.kubevirt.io
   - ceph.rook.io
