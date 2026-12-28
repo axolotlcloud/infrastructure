@@ -13,6 +13,12 @@ resources:
 
 patches:
 - target:
+    kind: CustomResourceDefinition
+  patch: |-
+    - op: add
+      path: /metadata/annotations/argocd.argoproj.io~1sync-options
+      value: Prune=false,Delete=false
+- target:
     kind: Namespace
     name: monitoring
   path: ../../../common/jita/sensitive-namespace.patch.yaml
