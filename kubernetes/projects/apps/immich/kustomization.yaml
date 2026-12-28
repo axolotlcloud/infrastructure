@@ -17,12 +17,11 @@ resources:
 - ./secretstore.rbac.yaml
 - ./secretstore.yaml
 
-# Stopped for the v4 upgrade until its last pull request restores 3.
 replicas:
 - name: immich-machine-learning
-  count: 0
+  count: 3
 - name: immich-server
-  count: 0
+  count: 3
 
 helmCharts:
 - releaseName: immich
