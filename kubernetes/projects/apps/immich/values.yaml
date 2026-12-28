@@ -1,5 +1,5 @@
 ## This chart relies on the common library chart from bjw-s
-## You can find it at https://github.com/bjw-s-labs/helm-charts/tree/common-4.3.0/charts/library/common
+## You can find it at https://github.com/bjw-s-labs/helm-charts/tree/common-5.4.0/charts/library/common
 ## Refer there for more detail about the supported values
 
 # These entries are shared between all the Immich components
@@ -49,20 +49,8 @@ immich:
 
 valkey:
   enabled: false
-  controllers:
-    main:
-      containers:
-        main:
-          image:
-            repository: docker.io/valkey/valkey
-            tag: 9.0-alpine@sha256:73f3aa08d95879525aa0dc84ebf6b82b59b898a24e8067a37d6250c31ee2c4d4
-            pullPolicy: IfNotPresent
-  persistence:
-    data:
-      enabled: true
-      # Optional: Set this to persistentVolumeClaim to keep job queues persistent
-      type: emptyDir
-      # Immich components
+
+# Immich components
 
 server:
   enabled: true
