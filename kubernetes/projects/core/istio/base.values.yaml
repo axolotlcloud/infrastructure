@@ -41,6 +41,6 @@ base:
   # For istioctl usage to disable istio config crds in base
   enableIstioConfigCRDs: true
 
-defaultRevision: "1-30-10"
+defaultRevision: "1-29-2"
 experimental:
   stableValidationPolicy: false
