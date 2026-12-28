@@ -24,7 +24,7 @@ Here is an example of a simple application deployed with Argo CD:
 
 ## Manifests
 
-All of our manifests are composed with [Kustomize](https://kustomize.io/). Any upstream Helm charts are rendered inline with Kustomize, so chart versions and values are stored in Git along with the rest of our resources. We also built a custom Kustomize generator that is a containerized [KRM function](https://kubectl.docs.kubernetes.io/guides/extending_kustomize/containerized_krm_functions/) which renders [Jsonnet](https://jsonnet.org/) configuration. Our monitoring app consumes the committed `kubernetes/projects/core/monitoring/kube-prometheus/build.yaml`; the generator runs out of band to rebuild it from the Jsonnet in that directory[^1].
+All of our manifests are composed with [Kustomize](https://kustomize.io/). Any upstream Helm charts are rendered inline with Kustomize, so chart versions and values are stored in Git along with the rest of our resources. We also built a custom Kustomize generator that is a containerized [KRM function](https://kubectl.docs.kubernetes.io/guides/extending_kustomize/containerized_krm_functions/) which renders [Jsonnet](https://jsonnet.org/) configuration. Our monitoring app consumes the committed `kubernetes/projects/core/monitoring/kube-prometheus/build.yaml`, which the generator rebuilds out of band from the Jsonnet in `kube-prometheus/jsonnet/`. The Prometheus Operator CRDs are left out of that build and deployed by a separate `monitoring-crds` app[^1].
 
 ## Secrets
 
