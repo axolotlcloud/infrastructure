@@ -6,12 +6,6 @@ patches:
 - path: clusterrole.yaml
 - patch: |-
     - op: add
-      path: /metadata/annotations/argocd.argoproj.io~1sync-options
-      value: Prune=false,Delete=false
-  target:
-    kind: CustomResourceDefinition
-- patch: |-
-    - op: add
       path: /metadata/labels
       value:
         istio.io/dataplane-mode: ambient
