@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-- https://raw.githubusercontent.com/istio/istio/refs/tags/1.30.10/samples/addons/extras/prometheus-operator.yaml
+- https://raw.githubusercontent.com/istio/istio/refs/tags/1.31.6/samples/addons/extras/prometheus-operator.yaml
 - ./gateway.configmap.yaml
 - ./gateway.yaml
 - ./https-redirect.httproute.yaml
@@ -18,13 +18,13 @@ helmCharts:
   releaseName: istio-base
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: base.values.yaml
-  version: 1.30.10
+  version: 1.31.6
   includeCRDs: true
 - name: istiod
   namespace: istio-system
   releaseName: istio-istiod
   repo: https://blob.istio.io/istio-release/charts
-  valuesFile: istiod.values.yaml
+  valuesFile: istiod-previous.values.yaml
   version: 1.30.10
   includeCRDs: true
 - name: cni
@@ -41,6 +41,37 @@ helmCharts:
   version: 1.30.10
 
 patches:
+# Pace both node agents: 5 minutes per node leaves time to gate the node and merge a revert
+# before the next node rolls. D removes this.
+- target:
+    kind: DaemonSet
+    name: ztunnel
+    namespace: istio-system
+  patch: |-
+    - op: add
+      path: /spec/minReadySeconds
+      value: 300
+- target:
+    kind: DaemonSet
+    name: istio-cni-node
+    namespace: istio-system
+  patch: |-
+    - op: add
+      path: /spec/minReadySeconds
+      value: 300
+# Keep the previous validator unchanged until the shared defaults switch.
+- target:
+    group: admissionregistration.k8s.io
+    kind: ValidatingWebhookConfiguration
+    name: istiod-default-validator
+    version: v1
+  patch: |-
+    - op: replace
+      path: /metadata/labels/app.kubernetes.io~1version
+      value: "1.30.10"
+    - op: replace
+      path: /metadata/labels/helm.sh~1chart
+      value: base-1.30.10
 - target:
     group: admissionregistration.k8s.io
     kind: ValidatingWebhookConfiguration

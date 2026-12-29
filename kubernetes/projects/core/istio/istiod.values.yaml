@@ -85,7 +85,7 @@ topologySpreadConstraints:
   labelSelector:
     matchLabels:
       app: istiod
-      istio.io/rev: "1-30-10"
+      istio.io/rev: "1-31-6"
   matchLabelKeys:
   - pod-template-hash
 
@@ -222,7 +222,7 @@ telemetry:
     stackdriver:
       enabled: false
 # Revision is set as 'version' label and part of the resource names when installing multiple control planes.
-revision: "1-30-10"
+revision: "1-31-6"
 
 # Revision tags are aliases to Istio control plane revisions
 revisionTags:
@@ -276,7 +276,7 @@ global:
     # Dev builds from prow are on registry.istio.io/testing.
   hub: docker.io/istio
   # Default tag for Istio images.
-  tag: 1.30.10
+  tag: 1.31.6
   # Variant of the image to use.
   # Currently supported are: [debug, distroless]
   variant: ""
