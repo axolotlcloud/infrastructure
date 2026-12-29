@@ -45,7 +45,7 @@ helmCharts:
   releaseName: istio-ztunnel
   repo: https://blob.istio.io/istio-release/charts
   valuesFile: ztunnel.values.yaml
-  version: 1.30.10
+  version: 1.31.6
 
 patches:
 # Pace both node agents: 5 minutes per node leaves time to gate the node and merge a revert
