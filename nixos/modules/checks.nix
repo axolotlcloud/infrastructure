@@ -67,6 +67,7 @@
         sparseCheckout = [
           "/argocd-image-updater.argoproj.io"
           "/argoproj.io"
+          "/barmancloud.cnpg.io"
           "/bitnami.com"
           "/cdi.kubevirt.io"
           "/ceph.rook.io"
@@ -87,7 +88,7 @@
           "/redis.redis.opstreelabs.in"
           "/snapshot.storage.k8s.io"
         ];
-        hash = "sha256-qn7GXaU4fS9ACulPZI+ht0lVZNOgylruDTl7oeBwpuk=";
+        hash = "sha256-QvBt4Tg+pK0oG6gMusbJuUs09udA/hEtMQ8dntmd2PM=";
       };
 
       kubeconform-schemas = pkgs.linkFarm "kubeconform-schemas" {
