@@ -83,3 +83,21 @@ roleRef:
   kind: Role
   name: kyverno:opencloud-configmap-reader
   apiGroup: rbac.authorization.k8s.io
+---
+# Workaround for kyverno/kyverno#18351; remove once Kyverno fixes GeneratingPolicy RBAC checks.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:reports-controller:opencloud-application-reader
+  labels:
+    rbac.kyverno.io/aggregate-to-reports-controller: "true"
+rules:
+- apiGroups:
+  - applications.azuread.upbound.io
+  resources:
+  - applications
+  - applications/status
+  verbs:
+  - get
+  - list
+  - watch
