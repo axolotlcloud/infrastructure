@@ -121,9 +121,6 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   failurePolicy: Fail
-  paramKind:
-    apiVersion: cilium.io/v2
-    kind: CiliumNetworkPolicy
   matchConstraints:
     resourceRules:
     - apiGroups:
@@ -159,15 +156,6 @@ spec:
   validations:
   - expression: request.namespace == 'whoami'
     message: istio-upgrader may only create or delete probe pods in whoami
-  - expression: |-
-      !variables.isCreate || (
-        params.spec.?endpointSelector.?matchLabels.orValue({}) == {'app.kubernetes.io/name': 'istio-run-probe'} &&
-        size(params.spec.?endpointSelector.?matchExpressions.orValue([])) == 0 &&
-        params.spec.?enableDefaultDeny.?ingress.orValue(false) == true &&
-        params.spec.?enableDefaultDeny.?egress.orValue(false) == true &&
-        size(params.spec.?ingress.orValue([])) == 0
-      )
-    message: whoami/istio-run-probe CiliumNetworkPolicy must exist and default-deny ingress and egress
   - expression: |-
       !variables.isDelete || (
         request.name.startsWith('istio-run-probe-') &&
@@ -329,6 +317,61 @@ metadata:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   policyName: jita-istio-upgrader-pods
+  validationActions:
+  - Deny
+---
+# Scoped via matchConstraints so a missing whoami/istio-run-probe CNP only
+# blocks probe pods in whoami (CollectParams runs before matchConditions).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-istio-upgrader-pods-netpol
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: cilium.io/v2
+    kind: CiliumNetworkPolicy
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: whoami
+    objectSelector:
+      matchLabels:
+        app.kubernetes.io/name: istio-run-probe
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - "*"
+      operations:
+      - CREATE
+      resources:
+      - pods
+      scope: Namespaced
+  matchConditions:
+  - name: is-devbox-without-broader-grant
+    expression: >-
+      request.userInfo.username == 'system:serviceaccount:devbox:devbox' && !authorizer.group('rbac.authorization.k8s.io').resource('rolebindings').namespace(request.namespace).check('create').allowed()
+  validations:
+  - expression: |-
+      size(params.?specs.orValue([])) == 0 &&
+      params.?spec.?endpointSelector.?matchLabels.orValue({}) == {'app.kubernetes.io/name': 'istio-run-probe'} &&
+      size(params.?spec.?endpointSelector.?matchExpressions.orValue([])) == 0 &&
+      params.?spec.?enableDefaultDeny.?ingress.orValue(false) == true &&
+      params.?spec.?enableDefaultDeny.?egress.orValue(false) == true &&
+      size(params.?spec.?ingress.orValue([])) == 0
+    message: whoami/istio-run-probe CiliumNetworkPolicy must exist and default-deny ingress and egress
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-istio-upgrader-pods-netpol
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-pods-netpol
   paramRef:
     name: istio-run-probe
     namespace: whoami
@@ -336,19 +379,16 @@ spec:
   validationActions:
   - Deny
 ---
-# Fail closed: deny binding jita-istio-upgrader if any required admission
-# policy, binding, or whoami network policy is missing or weakened.
+# Parameterless guard requiring the role label on jita-istio-upgrader bindings
+# so the objectSelector-scoped require-* policies cannot be bypassed.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: jita-istio-upgrader-require-policy
+  name: jita-istio-upgrader-binding-label
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
 spec:
   failurePolicy: Fail
-  paramKind:
-    apiVersion: admissionregistration.k8s.io/v1
-    kind: ValidatingAdmissionPolicy
   matchConstraints:
     resourceRules:
     - apiGroups:
@@ -364,7 +404,54 @@ spec:
       scope: "*"
   matchConditions:
   - name: is-istio-upgrader-binding
-    expression: object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'jita-istio-upgrader'
+    expression: object.?roleRef.?kind.orValue('') == 'ClusterRole' && object.?roleRef.?name.orValue('') == 'jita-istio-upgrader'
+  validations:
+  - expression: object.metadata.?labels.orValue({})[?'jita.axolotl.cloud/role'].orValue('') == 'istio-upgrader'
+    message: bindings to ClusterRole/jita-istio-upgrader must carry label jita.axolotl.cloud/role=istio-upgrader
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-istio-upgrader-binding-label
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-binding-label
+  validationActions:
+  - Deny
+---
+# Fail closed on istio-upgrader bindings if any required policy, binding, or
+# whoami CNP is missing; objectSelector keeps unrelated bindings unaffected.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-istio-upgrader-require-policy
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicy
+  matchConstraints:
+    objectSelector:
+      matchLabels:
+        jita.axolotl.cloud/role: istio-upgrader
+    resourceRules:
+    - apiGroups:
+      - rbac.authorization.k8s.io
+      apiVersions:
+      - "*"
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - clusterrolebindings
+      - rolebindings
+      scope: "*"
+  matchConditions:
+  - name: is-istio-upgrader-binding
+    expression: object.?roleRef.?kind.orValue('') == 'ClusterRole' && object.?roleRef.?name.orValue('') == 'jita-istio-upgrader'
   validations:
   - expression: params.spec.?failurePolicy.orValue('Fail') == 'Fail'
     message: jita-istio-upgrader cannot be bound unless its admission policies exist with failurePolicy Fail
@@ -414,6 +501,34 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
+  name: jita-istio-upgrader-require-policy-pods-netpol
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-require-policy
+  paramRef:
+    name: jita-istio-upgrader-pods-netpol
+    parameterNotFoundAction: Deny
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-istio-upgrader-require-policy-binding-label
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-require-policy
+  paramRef:
+    name: jita-istio-upgrader-binding-label
+    parameterNotFoundAction: Deny
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
   name: jita-istio-upgrader-require-policy-protect
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
@@ -437,6 +552,9 @@ spec:
     apiVersion: admissionregistration.k8s.io/v1
     kind: ValidatingAdmissionPolicyBinding
   matchConstraints:
+    objectSelector:
+      matchLabels:
+        jita.axolotl.cloud/role: istio-upgrader
     resourceRules:
     - apiGroups:
       - rbac.authorization.k8s.io
@@ -451,18 +569,18 @@ spec:
       scope: "*"
   matchConditions:
   - name: is-istio-upgrader-binding
-    expression: object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'jita-istio-upgrader'
+    expression: object.?roleRef.?kind.orValue('') == 'ClusterRole' && object.?roleRef.?name.orValue('') == 'jita-istio-upgrader'
   validations:
   - expression: |-
       params.spec.policyName == params.metadata.name &&
       'Deny' in params.spec.validationActions &&
       !has(params.spec.matchResources) &&
-      (params.metadata.name != 'jita-istio-upgrader-pods' ||
+      (params.metadata.name != 'jita-istio-upgrader-pods-netpol' ||
         (params.spec.?paramRef.?name.orValue('') == 'istio-run-probe' &&
           params.spec.?paramRef.?namespace.orValue('') == 'whoami' &&
           params.spec.?paramRef.?parameterNotFoundAction.orValue('') == 'Deny')) &&
       (params.metadata.name != 'jita-istio-upgrader-protect-policies' ||
-        has(params.spec.paramRef))
+        params.spec.?paramRef.?selector.hasValue())
     message: jita-istio-upgrader cannot be bound unless every admission policy binding exists, denies, and applies cluster-wide
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -510,6 +628,34 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
+  name: jita-istio-upgrader-require-binding-pods-netpol
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-require-binding
+  paramRef:
+    name: jita-istio-upgrader-pods-netpol
+    parameterNotFoundAction: Deny
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-istio-upgrader-require-binding-binding-label
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-require-binding
+  paramRef:
+    name: jita-istio-upgrader-binding-label
+    parameterNotFoundAction: Deny
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
   name: jita-istio-upgrader-require-binding-protect
   annotations:
     argocd.argoproj.io/sync-wave: "-1"
@@ -533,6 +679,9 @@ spec:
     apiVersion: cilium.io/v2
     kind: CiliumNetworkPolicy
   matchConstraints:
+    objectSelector:
+      matchLabels:
+        jita.axolotl.cloud/role: istio-upgrader
     resourceRules:
     - apiGroups:
       - rbac.authorization.k8s.io
@@ -547,14 +696,15 @@ spec:
       scope: "*"
   matchConditions:
   - name: is-istio-upgrader-binding
-    expression: object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'jita-istio-upgrader'
+    expression: object.?roleRef.?kind.orValue('') == 'ClusterRole' && object.?roleRef.?name.orValue('') == 'jita-istio-upgrader'
   validations:
   - expression: |-
-      params.spec.?endpointSelector.?matchLabels.orValue({}) == {'app.kubernetes.io/name': 'istio-run-probe'} &&
-      size(params.spec.?endpointSelector.?matchExpressions.orValue([])) == 0 &&
-      params.spec.?enableDefaultDeny.?ingress.orValue(false) == true &&
-      params.spec.?enableDefaultDeny.?egress.orValue(false) == true &&
-      size(params.spec.?ingress.orValue([])) == 0
+      size(params.?specs.orValue([])) == 0 &&
+      params.?spec.?endpointSelector.?matchLabels.orValue({}) == {'app.kubernetes.io/name': 'istio-run-probe'} &&
+      size(params.?spec.?endpointSelector.?matchExpressions.orValue([])) == 0 &&
+      params.?spec.?enableDefaultDeny.?ingress.orValue(false) == true &&
+      params.?spec.?enableDefaultDeny.?egress.orValue(false) == true &&
+      size(params.?spec.?ingress.orValue([])) == 0
     message: jita-istio-upgrader cannot be bound unless whoami/istio-run-probe CiliumNetworkPolicy enforces default-deny
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -572,7 +722,8 @@ spec:
   validationActions:
   - Deny
 ---
-# Block deleting jita-istio-upgrader policies or bindings while a binding exists.
+# Block deleting jita-istio-upgrader policies or bindings while a binding exists;
+# resourceNames ensures unrelated VAP/VAPB deletions never collect params.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -594,13 +745,48 @@ spec:
       - DELETE
       resources:
       - validatingadmissionpolicies
-      - validatingadmissionpolicybindings
+      resourceNames:
+      - jita-istio-upgrader-scale
+      - jita-istio-upgrader-daemonsets
+      - jita-istio-upgrader-pods
+      - jita-istio-upgrader-pods-netpol
+      - jita-istio-upgrader-binding-label
+      - jita-istio-upgrader-require-policy
+      - jita-istio-upgrader-require-binding
+      - jita-istio-upgrader-require-netpol
+      - jita-istio-upgrader-protect-policies
       scope: Cluster
-  matchConditions:
-  - name: is-istio-upgrader-policy
-    expression: request.name.startsWith('jita-istio-upgrader-')
+    - apiGroups:
+      - admissionregistration.k8s.io
+      apiVersions:
+      - "*"
+      operations:
+      - DELETE
+      resources:
+      - validatingadmissionpolicybindings
+      resourceNames:
+      - jita-istio-upgrader-scale
+      - jita-istio-upgrader-daemonsets
+      - jita-istio-upgrader-pods
+      - jita-istio-upgrader-pods-netpol
+      - jita-istio-upgrader-binding-label
+      - jita-istio-upgrader-require-policy-scale
+      - jita-istio-upgrader-require-policy-daemonsets
+      - jita-istio-upgrader-require-policy-pods
+      - jita-istio-upgrader-require-policy-pods-netpol
+      - jita-istio-upgrader-require-policy-binding-label
+      - jita-istio-upgrader-require-policy-protect
+      - jita-istio-upgrader-require-binding-scale
+      - jita-istio-upgrader-require-binding-daemonsets
+      - jita-istio-upgrader-require-binding-pods
+      - jita-istio-upgrader-require-binding-pods-netpol
+      - jita-istio-upgrader-require-binding-binding-label
+      - jita-istio-upgrader-require-binding-protect
+      - jita-istio-upgrader-require-netpol
+      - jita-istio-upgrader-protect-policies
+      scope: Cluster
   validations:
-  - expression: params.roleRef.kind != 'ClusterRole' || params.roleRef.name != 'jita-istio-upgrader'
+  - expression: params.?roleRef.?kind.orValue('') != 'ClusterRole' || params.?roleRef.?name.orValue('') != 'jita-istio-upgrader'
     message: cannot delete jita-istio-upgrader admission policies or bindings while a ClusterRoleBinding for jita-istio-upgrader exists
 ---
 apiVersion: admissionregistration.k8s.io/v1
