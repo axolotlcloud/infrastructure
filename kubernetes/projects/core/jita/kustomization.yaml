@@ -22,6 +22,8 @@ resources:
 - ./entra-id.identitysource.yaml
 - ./requester.yaml
 - ./httproute.yaml
+- ./istio-upgrader.clusterrole.yaml
+- ./istio-upgrader.validatingadmissionpolicy.yaml
 - ./kyverno-cleanup.yaml
 - ./node-maintainer.clusterrole.yaml
 - ./node-maintenance-devbox-migrate.rbac.yaml
@@ -65,6 +67,9 @@ patches:
     - op: add
       path: /rules/6/resourceNames/-
       value: jita-argocd-refresh
+    - op: add
+      path: /rules/6/resourceNames/-
+      value: jita-istio-upgrader
 # Credential delivery is scoped strictly to devbox (talos-provider.rbac.yaml);
 # remove the unused upstream credential RBAC in the jita namespace.
 - patch: |-

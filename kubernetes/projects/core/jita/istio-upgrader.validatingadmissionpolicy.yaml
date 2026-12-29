@@ -1,0 +1,202 @@
+# Restricts devbox's jita-istio-upgrader grant to scaling argocd's controller
+# (0 or 1), toggling Istio node-agent updateStrategy, and whoami probe pods.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-istio-upgrader-scale
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - apps
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      resources:
+      - statefulsets/scale
+      scope: Namespaced
+  matchConditions:
+  - name: is-devbox-without-broader-grant
+    expression: >-
+      request.userInfo.username == 'system:serviceaccount:devbox:devbox' && !authorizer.group('apps').resource('deployments').namespace(request.namespace).check('patch').allowed()
+  validations:
+  - expression: request.namespace == 'argocd' && request.name == 'argocd-application-controller'
+    message: istio-upgrader may only scale argocd/argocd-application-controller
+  - expression: object.spec.?replicas.orValue(0) in [0, 1]
+    message: istio-upgrader may only scale argocd-application-controller to 0 or 1 replicas
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-istio-upgrader-scale
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-scale
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-istio-upgrader-daemonsets
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - apps
+      apiVersions:
+      - v1
+      operations:
+      - UPDATE
+      resources:
+      - daemonsets
+      scope: Namespaced
+  matchConditions:
+  - name: is-devbox-without-broader-grant
+    expression: >-
+      request.userInfo.username == 'system:serviceaccount:devbox:devbox' && !authorizer.group('apps').resource('deployments').namespace(request.namespace).check('patch').allowed()
+  validations:
+  - expression: request.namespace == 'istio-system' && request.name in ['istio-cni-node', 'ztunnel']
+    message: istio-upgrader may only patch istio-cni-node or ztunnel in istio-system
+  - expression: |-
+      object.spec.selector == oldObject.spec.selector &&
+      object.spec.template == oldObject.spec.template &&
+      object.spec.?minReadySeconds.orValue(0) == oldObject.spec.?minReadySeconds.orValue(0) &&
+      object.spec.?revisionHistoryLimit.orValue(10) == oldObject.spec.?revisionHistoryLimit.orValue(10) &&
+      object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({}) &&
+      object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({}) &&
+      object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) &&
+      object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([]) &&
+      object.metadata.?generateName.orValue('') == oldObject.metadata.?generateName.orValue('') &&
+      object.?status == oldObject.?status
+    message: istio-upgrader may only change spec.updateStrategy on Istio node-agent DaemonSets
+  - expression: |-
+      object.spec.?updateStrategy.?type.orValue('') in ['OnDelete', 'RollingUpdate'] &&
+      (object.spec.?updateStrategy.?type.orValue('') != 'OnDelete' ||
+        !object.spec.?updateStrategy.?rollingUpdate.hasValue())
+    message: spec.updateStrategy must be OnDelete (without rollingUpdate) or RollingUpdate
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-istio-upgrader-daemonsets
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-daemonsets
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: jita-istio-upgrader-pods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - DELETE
+      resources:
+      - pods
+      scope: Namespaced
+  matchConditions:
+  - name: is-devbox-without-broader-grant
+    expression: >-
+      request.userInfo.username == 'system:serviceaccount:devbox:devbox' && !((request.operation == 'CREATE' &&
+          authorizer.group('rbac.authorization.k8s.io').resource('rolebindings').namespace(request.namespace).check('create').allowed()) ||
+        (request.operation == 'DELETE' &&
+          authorizer.group('apps').resource('deployments').namespace(request.namespace).check('patch').allowed()))
+  variables:
+  - name: isCreate
+    expression: request.operation == 'CREATE'
+  - name: isDelete
+    expression: request.operation == 'DELETE'
+  - name: oldLabels
+    expression: "variables.isDelete ? oldObject.metadata.?labels.orValue({}) : {}"
+  - name: probeImage
+    expression: "'busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028'"
+  validations:
+  - expression: request.namespace == 'whoami'
+    message: istio-upgrader may only create or delete probe pods in whoami
+  - expression: |-
+      !variables.isDelete || (
+        request.name.startsWith('istio-run-probe-') &&
+        variables.oldLabels[?'app.kubernetes.io/name'].orValue('') == 'istio-run-probe'
+      )
+    message: istio-upgrader may only delete istio-run-probe-* pods labeled app.kubernetes.io/name=istio-run-probe
+  - expression: |-
+      !variables.isCreate || (
+        object.metadata.?name.orValue('').startsWith('istio-run-probe-') &&
+        object.metadata.?generateName.orValue('') == '' &&
+        object.metadata.?labels.orValue({}) == {'app.kubernetes.io/name': 'istio-run-probe'} &&
+        size(object.metadata.?annotations.orValue({})) == 0 &&
+        size(object.metadata.?finalizers.orValue([])) == 0 &&
+        size(object.metadata.?ownerReferences.orValue([])) == 0
+      )
+    message: istio-upgrader probe pods must use the istio-run-probe- prefix, only the probe label, and no annotations or finalizers
+  - expression: |-
+      !variables.isCreate || (
+        object.spec.?restartPolicy.orValue('') == 'Never' &&
+        object.spec.?automountServiceAccountToken.orValue(true) == false &&
+        object.spec.?serviceAccountName.orValue('') in ['', 'default'] &&
+        object.spec.?serviceAccount.orValue('') in ['', 'default'] &&
+        !object.spec.?hostNetwork.orValue(false) &&
+        !object.spec.?hostPID.orValue(false) &&
+        !object.spec.?hostIPC.orValue(false) &&
+        !object.spec.?hostUsers.hasValue() &&
+        object.spec.?priorityClassName.orValue('') == '' &&
+        size(object.spec.?volumes.orValue([])) == 0 &&
+        size(object.spec.?initContainers.orValue([])) == 0 &&
+        size(object.spec.?ephemeralContainers.orValue([])) == 0 &&
+        object.spec.?activeDeadlineSeconds.orValue(0) > 0 &&
+        object.spec.?activeDeadlineSeconds.orValue(0) <= 120 &&
+        object.spec.?securityContext.?runAsNonRoot.orValue(false) == true &&
+        object.spec.?securityContext.?runAsUser.orValue(0) > 0 &&
+        object.spec.?securityContext.?seccompProfile.?type.orValue('') == 'RuntimeDefault' &&
+        !object.spec.?securityContext.?seLinuxOptions.hasValue()
+      )
+    message: istio-upgrader probe pods must be non-root, RuntimeDefault seccomp, no host namespaces or volumes, no SA token, and bounded by activeDeadlineSeconds <= 120
+  - expression: |-
+      !variables.isCreate || (
+        size(object.spec.containers) == 1 &&
+        object.spec.containers[0].name == 'probe' &&
+        object.spec.containers[0].image == variables.probeImage &&
+        object.spec.containers[0].?securityContext.?allowPrivilegeEscalation.orValue(true) == false &&
+        !object.spec.containers[0].?securityContext.?privileged.orValue(false) &&
+        object.spec.containers[0].?securityContext.?readOnlyRootFilesystem.orValue(false) == true &&
+        object.spec.containers[0].?securityContext.?runAsNonRoot.orValue(true) == true &&
+        object.spec.containers[0].?securityContext.?runAsUser.orValue(65534) > 0 &&
+        object.spec.containers[0].?securityContext.?seccompProfile.?type.orValue('RuntimeDefault') == 'RuntimeDefault' &&
+        !object.spec.containers[0].?securityContext.?seLinuxOptions.hasValue() &&
+        size(object.spec.containers[0].?securityContext.?capabilities.?add.orValue([])) == 0 &&
+        'ALL' in object.spec.containers[0].?securityContext.?capabilities.?drop.orValue([]) &&
+        size(object.spec.containers[0].?volumeMounts.orValue([])) == 0
+      )
+    message: istio-upgrader probe pods must run a single unprivileged busybox container with the pinned digest and read-only rootfs
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: jita-istio-upgrader-pods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  policyName: jita-istio-upgrader-pods
+  validationActions:
+  - Deny
