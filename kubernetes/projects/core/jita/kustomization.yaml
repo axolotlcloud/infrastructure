@@ -22,6 +22,8 @@ resources:
 - ./entra-id.identitysource.yaml
 - ./requester.yaml
 - ./httproute.yaml
+# Keep istio-upgrader's wave -1 policies and wave 2 role together; never
+# selectively sync or remove one without the other.
 - ./istio-upgrader.clusterrole.yaml
 - ./istio-upgrader.validatingadmissionpolicy.yaml
 - ./kyverno-cleanup.yaml
