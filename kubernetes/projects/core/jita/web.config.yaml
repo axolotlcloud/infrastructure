@@ -1,4 +1,4 @@
-# jita-web's configuration. The client ID comes from entra/clusterpolicy.yaml
+# jita-web's configuration. The client ID comes from entra/generatingpolicy.yaml
 # and the secrets from the Secrets in web.deployment.yaml.
 baseURL: https://jita.axolotl.cloud
 namespace: jita
