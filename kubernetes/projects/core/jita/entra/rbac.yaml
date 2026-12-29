@@ -1,3 +1,5 @@
+# Read trigger resources and /status for background generation and reporting
+# readiness; status-controller checks get/list/watch without resourceNames.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -7,9 +9,11 @@ rules:
   - serviceprincipals.azuread.upbound.io
   resources:
   - principals
+  - principals/status
   verbs:
-  - list
   - get
+  - list
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -18,6 +22,9 @@ metadata:
 subjects:
 - kind: ServiceAccount
   name: kyverno-background-controller
+  namespace: kyverno
+- kind: ServiceAccount
+  name: kyverno-reports-controller
   namespace: kyverno
 roleRef:
   kind: ClusterRole
