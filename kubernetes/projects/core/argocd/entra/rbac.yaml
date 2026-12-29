@@ -1,5 +1,3 @@
-# Read trigger resources and /status for background generation and reporting
-# readiness; status-controller checks get/list/watch without resourceNames.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -9,20 +7,16 @@ rules:
   - applications.azuread.upbound.io
   resources:
   - applications
-  - applications/status
   verbs:
-  - get
   - list
-  - watch
+  - get
 - apiGroups:
   - groups.azuread.upbound.io
   resources:
   - groups
-  - groups/status
   verbs:
-  - get
   - list
-  - watch
+  - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -31,9 +25,6 @@ metadata:
 subjects:
 - kind: ServiceAccount
   name: kyverno-background-controller
-  namespace: kyverno
-- kind: ServiceAccount
-  name: kyverno-reports-controller
   namespace: kyverno
 roleRef:
   kind: ClusterRole
@@ -128,3 +119,30 @@ roleRef:
   kind: Role
   name: kyverno:argocd-secret-reader
   apiGroup: rbac.authorization.k8s.io
+---
+# Workaround for kyverno/kyverno#18351; remove once Kyverno fixes GeneratingPolicy RBAC checks.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:reports-controller:argocd-entra-reader
+  labels:
+    rbac.kyverno.io/aggregate-to-reports-controller: "true"
+rules:
+- apiGroups:
+  - applications.azuread.upbound.io
+  resources:
+  - applications
+  - applications/status
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - groups.azuread.upbound.io
+  resources:
+  - groups
+  - groups/status
+  verbs:
+  - get
+  - list
+  - watch
