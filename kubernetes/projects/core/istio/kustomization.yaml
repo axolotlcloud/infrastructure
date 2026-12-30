@@ -24,6 +24,13 @@ helmCharts:
   namespace: istio-system
   releaseName: istio-istiod
   repo: https://blob.istio.io/istio-release/charts
+  valuesFile: istiod-previous.values.yaml
+  version: 1.31.6
+  includeCRDs: true
+- name: istiod
+  namespace: istio-system
+  releaseName: istio-istiod
+  repo: https://blob.istio.io/istio-release/charts
   valuesFile: istiod.values.yaml
   version: 1.32.2
   includeCRDs: true
@@ -41,6 +48,24 @@ helmCharts:
   version: 1.32.2
 
 patches:
+# Pace both node agents: 5 minutes per node leaves time to gate the node and merge a revert
+# before the next node rolls. D removes this.
+- target:
+    kind: DaemonSet
+    name: ztunnel
+    namespace: istio-system
+  patch: |-
+    - op: add
+      path: /spec/minReadySeconds
+      value: 300
+- target:
+    kind: DaemonSet
+    name: istio-cni-node
+    namespace: istio-system
+  patch: |-
+    - op: add
+      path: /spec/minReadySeconds
+      value: 300
 - target:
     group: admissionregistration.k8s.io
     kind: ValidatingWebhookConfiguration
