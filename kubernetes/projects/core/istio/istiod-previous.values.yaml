@@ -225,9 +225,7 @@ telemetry:
 revision: "1-31-6"
 
 # Revision tags are aliases to Istio control plane revisions
-revisionTags:
-- default
-- stable
+revisionTags: []
 
 # For Helm compatibility.
 ownerName: ""
