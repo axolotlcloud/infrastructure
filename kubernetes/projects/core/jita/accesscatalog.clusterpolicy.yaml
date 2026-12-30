@@ -11,7 +11,9 @@
 # beyond them; namespace-admin, which needs a fresh sign-in, reaches those.
 # argocd-refresh explicitly allowlists argocd, and the jita-argocd-refresh
 # ValidatingAdmissionPolicy limits it to setting an Application's refresh
-# annotation.
+# annotation. istio-upgrader requires a fresh sign-in, and the
+# jita-istio-upgrader-* admission policies confine it to argocd, istio-system,
+# and whoami.
 # Talos diagnostics use os:reader client certificates, while mutating Talos
 # operations run inside jita-talos-provider and require a fresh sign-in.
 apiVersion: kyverno.io/v1
@@ -80,6 +82,7 @@ spec:
             grants:
             - namespace-admin
             - node-maintainer
+            - istio-upgrader
             - cluster-admin
             - talos-etcd-snapshot
             - talos-reboot
@@ -168,6 +171,13 @@ spec:
             maxDuration: 2h
             config:
               clusterRole: jita-node-maintainer
+          - name: istio-upgrader
+            provider: kubernetes
+            target: None
+            defaultDuration: 3h
+            maxDuration: 4h
+            config:
+              clusterRole: jita-istio-upgrader
           - name: argocd-refresh
             provider: kubernetes
             target: Required
