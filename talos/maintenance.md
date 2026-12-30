@@ -144,7 +144,7 @@ kubectl -n jita-system get deploy
 
 Verify:
 
-- `istiod-1-29-2` (`2/2`), `istio-cni-node` (`3/3`), `ztunnel` (`3/3`), `axolotl-istio` (`2/2`), `axolotl-internal-istio-internal` (`2/2`), `kyverno-admission-controller` (`3/3`), `jita-controller` (`3/3`), `jita-web` (`3/3`), and `jita-talos-provider` (`1/1`, single replica, not HA) are all healthy.
+- The current `istiod-<revision>` Deployment (for example `istiod-1-32-2`, `2/2`), `istio-cni-node` (`3/3`), `ztunnel` (`3/3`), `axolotl-istio` (`2/2`), `axolotl-internal-istio-internal` (`2/2`), `kyverno-admission-controller` (`3/3`), `jita-controller` (`3/3`), `jita-web` (`3/3`), and `jita-talos-provider` (`1/1`, single replica, not HA) are all healthy.
 - Run the ambient mesh enrollment check on all three nodes:
 
 ```sh
