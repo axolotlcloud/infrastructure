@@ -77,6 +77,15 @@ patches:
         targetLabel: __name__
         replacement: 'waf_filter_tx_interruptions'
         action: replace
+# Paces the CNI roll for the AppArmor change; a follow-up removes it.
+- target:
+    kind: DaemonSet
+    name: istio-cni-node
+    namespace: istio-system
+  patch: |-
+    - op: add
+      path: /spec/minReadySeconds
+      value: 900
 
 generatorOptions:
   disableNameSuffixHash: true
