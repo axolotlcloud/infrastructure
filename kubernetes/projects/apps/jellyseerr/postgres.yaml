@@ -12,6 +12,7 @@ spec:
   enablePDB: false
   storage:
     size: 20Gi
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm
   backup:
     retentionPolicy: "14d"
     barmanObjectStore:
