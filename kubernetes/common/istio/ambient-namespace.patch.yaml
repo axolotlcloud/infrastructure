@@ -1,0 +1,7 @@
+# With a patch target, kustomize ignores the name below and labels every matching Namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: any
+  labels:
+    istio.io/dataplane-mode: ambient

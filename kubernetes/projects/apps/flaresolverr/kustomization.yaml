@@ -4,7 +4,17 @@ kind: Kustomization
 resources:
 - ./deployment.yaml
 - ./flaresolverr.configmap.yaml
-- ./gluetun.configmap.yaml
 - ./gluetun.sealedsecret.yaml
 - ./namespace.yaml
 - ./service.yaml
+
+components:
+- ../../../common/gluetun
+
+configMapGenerator:
+- name: gluetun-config
+  namespace: flaresolverr
+  envs:
+  - ../../../common/gluetun/gluetun.env
+  literals:
+  - FIREWALL_INPUT_PORTS=8191

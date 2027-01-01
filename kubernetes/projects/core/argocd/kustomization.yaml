@@ -4,8 +4,8 @@ kind: Kustomization
 namespace: argocd
 resources:
 - ./entra
-- https://raw.githubusercontent.com/argoproj/argo-cd/v3.5.13/manifests/ha/install.yaml
-- https://raw.githubusercontent.com/argoproj-labs/argocd-image-updater/v1.3.4/config/install.yaml
+- https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/ha/install.yaml
+- https://raw.githubusercontent.com/argoproj-labs/argocd-image-updater/v1.5.1/config/install.yaml
 - ./apps.appproject.yaml
 - ./axolotl-cluster.secret.yaml
 - ./core.appproject.yaml
@@ -13,6 +13,12 @@ resources:
 - ./infrastructure-repo.sealedsecret.yaml
 - ./namespace.yaml
 - ./root.appproject.yaml
+
+images:
+- name: ghcr.io/dexidp/dex
+  newTag: v2.46.1
+- name: public.ecr.aws/docker/library/haproxy
+  newTag: 3.0.35-alpine
 
 patches:
 - path: ./configmap.yaml

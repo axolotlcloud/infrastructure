@@ -5,7 +5,7 @@
   perSystem =
     { config, pkgs, ... }:
     let
-      # Upstream release binaries, so builds match Argo CD v3.5.13
+      # Upstream release binaries, so builds match Argo CD v3.6.7
       # (hack/tool-versions.sh) rather than whatever nixpkgs ships.
       release =
         {
@@ -31,9 +31,9 @@
 
       helm = release rec {
         pname = "helm";
-        version = "4.2.1";
+        version = "4.3.3";
         url = "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz";
-        sha256 = "479dca836e5b45e8bd222400c5591b0e3a647378f03ff96597180db97c17fdae";
+        sha256 = "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656";
         path = "linux-amd64/helm";
       };
 
@@ -46,7 +46,7 @@
 
       # A Kubernetes bump updates kubernetesVersion, kubernetesSchemas.rev, and
       # kubernetesSchemas.hash together.
-      kubernetesVersion = "1.33.2";
+      kubernetesVersion = "1.34.13";
 
       # To refresh: bump rev (`git ls-remote https://github.com/yannh/kubernetes-json-schema HEAD`),
       # clear hash, and run `nix build --no-link ./nixos#kubeconform-schemas`.
@@ -55,7 +55,7 @@
         repo = "kubernetes-json-schema";
         rev = "d1c4696e4196b30341bd6831f1eaead0585ce936"; # 2026-12-17
         sparseCheckout = [ "/v${kubernetesVersion}-standalone-strict" ];
-        hash = "sha256-2tEGAh6IcX+xlVaehDkBKoRmBpY4xUXHmfMHzPYOWjc=";
+        hash = "sha256-+GOE67HSoSsfzlThB2fB/lZAkJmbTl3YnrrrZw5I7Zg=";
       };
 
       # To refresh or add a group: bump rev (`git ls-remote https://github.com/datreeio/CRDs-catalog HEAD`)
@@ -67,6 +67,7 @@
         sparseCheckout = [
           "/argocd-image-updater.argoproj.io"
           "/argoproj.io"
+          "/barmancloud.cnpg.io"
           "/bitnami.com"
           "/cdi.kubevirt.io"
           "/ceph.rook.io"
@@ -87,7 +88,7 @@
           "/redis.redis.opstreelabs.in"
           "/snapshot.storage.k8s.io"
         ];
-        hash = "sha256-qn7GXaU4fS9ACulPZI+ht0lVZNOgylruDTl7oeBwpuk=";
+        hash = "sha256-QvBt4Tg+pK0oG6gMusbJuUs09udA/hEtMQ8dntmd2PM=";
       };
 
       kubeconform-schemas = pkgs.linkFarm "kubeconform-schemas" {

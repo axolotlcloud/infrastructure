@@ -5,7 +5,7 @@ resources:
 - ./application.yaml
 - ./approvers-owner.member.yaml
 - ./approvers.group.yaml
-- ./clusterpolicy.yaml
+- ./generatingpolicy.yaml
 - ./password.yaml
 - ./principal.yaml
 - ./rbac.yaml

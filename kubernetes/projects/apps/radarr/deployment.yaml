@@ -16,39 +16,14 @@ spec:
         app: radarr
         istio.io/dataplane-mode: none
     spec:
-      containers:
+      initContainers:
       - name: gluetun
-        # Built 2026-12-21; no matching version tag.
-        image: ghcr.io/qdm12/gluetun@sha256:6de0e8b9654e44b83eb74b78777b5d8acd05d157362bdd990086745a7412a468
-        imagePullPolicy: Always
-        securityContext:
-          capabilities:
-            add:
-            - NET_ADMIN
-        resources:
-          requests:
-            cpu: 50m
-            memory: 128Mi
-          limits:
-            memory: 128Mi
-        ports:
-        - containerPort: 9091
-        # The image's own healthcheck. gluetun restarts the VPN itself, so this
-        # only catches a hung process.
-        livenessProbe:
-          exec:
-            command:
-            - /gluetun-entrypoint
-            - healthcheck
-          initialDelaySeconds: 30
-          periodSeconds: 30
-          timeoutSeconds: 10
-          failureThreshold: 4
         envFrom:
         - configMapRef:
             name: radarr-gluetun-config
         - secretRef:
             name: radarr-gluetun-secret
+      containers:
       - name: radarr
         image: lscr.io/linuxserver/radarr:5.18.4
         imagePullPolicy: IfNotPresent

@@ -1,0 +1,63 @@
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: opencloud
+spec:
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+    orphanDownstreamOnPolicyDelete:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - applications.azuread.upbound.io
+      apiVersions:
+      - v1beta2
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - applications
+      - applications/status
+      resourceNames:
+      - opencloud
+    - apiGroups:
+      - ""
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - configmaps
+      resourceNames:
+      - opencloud-bucket
+  generate:
+  - expression: >-
+      generator.Apply('opencloud', [
+        object.kind == 'Application' ? {
+          "kind": dyn("ConfigMap"),
+          "apiVersion": dyn("v1"),
+          "metadata": dyn({
+            "name": dyn("opencloud-oauth2-config"),
+            "namespace": dyn("opencloud")
+          }),
+          "data": dyn({
+            "OC_OIDC_CLIENT_ID": dyn(object.status.atProvider.clientId)
+          })
+        } : {
+          "kind": dyn("ConfigMap"),
+          "apiVersion": dyn("v1"),
+          "metadata": dyn({
+            "name": dyn("opencloud-s3-config"),
+            "namespace": dyn("opencloud")
+          }),
+          "data": dyn({
+            "STORAGE_USERS_DECOMPOSEDS3_BUCKET": dyn(object.data.BUCKET_NAME),
+            "STORAGE_USERS_DECOMPOSEDS3_REGION": dyn("us-east-1")
+          })
+        }
+      ])

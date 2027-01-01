@@ -24,6 +24,7 @@ Roles (default and maximum duration):
   devbox-migrate    namespace  15m  1h
   namespace-admin   namespace  1h   4h
   node-maintainer   cluster    30m  2h
+  istio-upgrader    cluster    3h   4h
   cluster-admin     cluster    15m  1h
 
 Durations are whole minutes or hours, such as 45m or 2h. Roles can't be granted
@@ -47,6 +48,7 @@ catalog() {
     devbox-migrate) echo "jita-devbox-migrate namespace 15m 1h" ;;
     namespace-admin) echo "admin namespace 1h 4h" ;;
     node-maintainer) echo "jita-node-maintainer cluster 30m 2h" ;;
+    istio-upgrader) echo "jita-istio-upgrader cluster 3h 4h" ;;
     cluster-admin) echo "cluster-admin cluster 15m 1h" ;;
     *) return 1 ;;
   esac

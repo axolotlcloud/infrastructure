@@ -3,10 +3,20 @@ kind: Kustomization
 
 resources:
 - ./deployment.yaml
-- ./gluetun.configmap.yaml
 - ./gluetun.sealedsecret.yaml
 - ./httproute.yaml
 - ./prowlarr-config.volume.yaml
 - ./prowlarr.configmap.yaml
 - ./namespace.yaml
 - ./service.yaml
+
+components:
+- ../../../common/gluetun
+
+configMapGenerator:
+- name: gluetun-config
+  namespace: prowlarr
+  envs:
+  - ../../../common/gluetun/gluetun.env
+  literals:
+  - FIREWALL_INPUT_PORTS=9696

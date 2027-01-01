@@ -18,6 +18,10 @@ local kp = (import 'kube-prometheus/main.libsonnet') +
       namespace: 'monitoring',
       // Talos labels its control-plane static pods like kubeadm does.
       platform: 'kubeadm',
+      // Newer than the version kube-prometheus pins.
+      versions+: {
+        blackboxExporter: '0.30.0',
+      },
     },
     prometheus+: {
       namespaces: [],
@@ -137,10 +141,12 @@ local grafanaOperatorDashboard(item) = {
   },
 };
 
+local withoutCrds(items) = std.filter(function(item) item.kind != 'CustomResourceDefinition', items);
+
 {
   apiVersion: 'config.kubernetes.io/v1',
   kind: 'ResourceList',
-  items: [kp.kubePrometheus.namespace] +
+  items: withoutCrds([kp.kubePrometheus.namespace] +
          [kp.prometheusOperator[name] for name in std.objectFields(kp.prometheusOperator)] +
          [kp.alertmanager[name] for name in std.objectFields(kp.alertmanager)] +
          [kp.blackboxExporter[name] for name in std.objectFields(kp.blackboxExporter)] +
@@ -150,5 +156,5 @@ local grafanaOperatorDashboard(item) = {
          [kp.kubernetesControlPlane[name] for name in std.objectFields(kp.kubernetesControlPlane)] +
          [kp.nodeExporter[name] for name in std.objectFields(kp.nodeExporter)] +
          [kp.prometheus[name] for name in std.objectFields(kp.prometheus)] +
-         [kp.prometheusAdapter[name] for name in std.objectFields(kp.prometheusAdapter)],
+         [kp.prometheusAdapter[name] for name in std.objectFields(kp.prometheusAdapter)]),
 }

@@ -1,6 +1,6 @@
 # Talos maintenance runbook (devbox agents)
 
-This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.5.1`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
+This runbook describes how an agent on the `devbox` VM performs Talos Linux and Kubernetes maintenance on Axolotl Cloud through [jita](https://github.com/axolotlcloud/jita) (`v0.6.1`). It covers read-only preflight checks, exact `jita` grant requests for each operation, between-node gates and stop conditions, and the staged first-run tests.
 
 `kubectl` on `devbox` is read-only. Every mutating Kubernetes or Talos action requires a time-limited `jita` grant approved by the user.
 
@@ -55,12 +55,12 @@ Verify:
 Check Cilium BGP peering and available node memory through Kubernetes and the Prometheus proxy:
 
 ```sh
-kubectl get ciliumbgpnodeconfigs -o custom-columns='NODE:.metadata.name,PEERS:.status.bgpInstances[0].peers[*].peeringState,ADV:.status.bgpInstances[0].peers[*].families[*].advertised'
+kubectl get ciliumbgpnodeconfigs -o custom-columns='NODE:.metadata.name,PEERS:.status.bgpInstances[0].peers[*].peeringState,ADV:.status.bgpInstances[0].peers[*].routeCount[*].advertised'
 kubectl get --raw '/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=cilium_bgp_control_plane_session_state'
 kubectl get --raw '/api/v1/namespaces/monitoring/services/http:prometheus-k8s:web/proxy/api/v1/query?query=node_memory_MemAvailable_bytes/1073741824'
 ```
 
-Verify all three nodes have `peeringState: established` (`cilium_bgp_control_plane_session_state == 1`), `5` advertised routes each, and at least `15 GiB` of available memory per node.
+Verify all three nodes have `peeringState: established` (`cilium_bgp_control_plane_session_state == 1`), `4` advertised routes each, and at least `15 GiB` of available memory per node. The four routes are the `/32` addresses of the four `LoadBalancer` Services. Cilium 1.17 and 1.18 reported `5`, because GoBGP counted the graceful restart End-of-RIB marker as a route.
 
 ### 1.2 Talos and `etcd` via `talos-cluster-reader`
 
@@ -144,7 +144,7 @@ kubectl -n jita-system get deploy
 
 Verify:
 
-- `istiod-1-29-2` (`2/2`), `istio-cni-node` (`3/3`), `ztunnel` (`3/3`), `axolotl-istio` (`2/2`), `axolotl-internal-istio-internal` (`2/2`), `kyverno-admission-controller` (`3/3`), `jita-controller` (`3/3`), `jita-web` (`3/3`), and `jita-talos-provider` (`1/1`, single replica, not HA) are all healthy.
+- The current `istiod-<revision>` Deployment (for example `istiod-1-32-2`, `2/2`), `istio-cni-node` (`3/3`), `ztunnel` (`3/3`), `axolotl-istio` (`2/2`), `axolotl-internal-istio-internal` (`2/2`), `kyverno-admission-controller` (`3/3`), `jita-controller` (`3/3`), `jita-web` (`3/3`), and `jita-talos-provider` (`1/1`, single replica, not HA) are all healthy.
 - Run the ambient mesh enrollment check on all three nodes:
 
 ```sh
@@ -503,10 +503,12 @@ ______________________________________________________________________
 Prerequisites:
 
 - All three nodes are healthy on the target Talos version.
-- Addon compatibility for the target Kubernetes minor version (one minor step only, e.g., `v1.33.2` to `v1.34.x`) has been verified across KubeVirt, CDI, Cilium, Istio, Rook, Kyverno, Argo CD, and CNPG.
+- Addon compatibility for the target Kubernetes minor version (one minor step only, e.g., `v1.34.13` to `v1.35.x`) has been verified across KubeVirt, CDI, Cilium, Istio, Rook, Kyverno, Argo CD, and CNPG.
 - Preflight checks (Section 1) pass and a fresh `EtcdSnapshot` (Section 2.2) has been taken.
 
 A live run upgrades `kube-apiserver`, `kube-controller-manager`, `kube-scheduler`, and every kubelet one at a time, then syncs the Talos bootstrap manifests (CoreDNS and bootstrap RBAC) under the dedicated `jita-talos-manifest-sync` identity, then waits for CoreDNS and the cluster to converge. Before touching anything, it refuses to start if fewer than 15 minutes of the grant remain, if the `jita-talos-provider-manifest-sync` admission policy is missing or changed, if Talos renders an object jita doesn't sync, or if a field changed outside Talos differs from the Talos render. A same-version live run syncs only the manifests, which is how to update CoreDNS after a Talos OS upgrade.
+
+A live run also fails, before it takes the fence, while any Node carries the `jita.axolotl.cloud/maintenance-cordon` annotation, which a stopped `NodeMaintenance` run leaves on the node it cordoned. `status.message` names the node. Once that node has recovered, is uncordoned, and no longer carries the marker, file a new request.
 
 #### Step 1: Dry-run (`dryRun: true`)
 
@@ -888,7 +890,7 @@ Every gate below must pass after uncordoning a node before starting the next nod
 4. **CSI and Loki knock-on checks:**
    - Zero pods stuck in `ContainerCreating` with `an operation with the given Volume ID ... already exists`. If seen, delete that node's CephFS node plugin pod (`kubectl -n rook-ceph get pods -l app=rook-ceph.cephfs.csi.ceph.com-nodeplugin --field-selector spec.nodeName=<node>`) with `namespace-admin` in `rook-ceph` (kernel mounts survive), then delete the stuck pod.
    - `loki-backend` (`3/3`) and `loki-read` (`3/3`) are `Ready` with no `empty ring` errors. (If seen, delete `loki-backend` once RGW is healthy, then delete `loki-read` with `namespace-admin` in `loki`.)
-5. **Cilium BGP:** `kubectl get ciliumbgpnodeconfigs` shows `peeringState: established` and `5` advertised routes on all three nodes; Prometheus `cilium_bgp_control_plane_session_state == 1` across three series.
+5. **Cilium BGP:** `kubectl get ciliumbgpnodeconfigs` shows `peeringState: established` and `4` advertised routes on all three nodes; Prometheus `cilium_bgp_control_plane_session_state == 1` across three series.
 6. **Workloads and hard anti-affinity convergence:** Zero `Pending` pods cluster-wide. All three-replica hard anti-affinity workloads (`argocd-redis-ha-server`, `argocd-redis-ha-haproxy`, `loki-backend`, `loki-write`, `loki-read`, `rook-ceph-rgw-axolotl-object-store-a`, `rook-ceph-rgw-axolotl-private-object-store-a`, and `coredns-internal`) are back to `3/3` `Ready`. Core control planes (`istiod`, `axolotl`, `axolotl-internal`, `kyverno-admission-controller`, `jita-controller`, `jita-web`) and single-replica `jita-talos-provider` are all `Ready`.
 7. **CNPG and Argo CD:** All six CNPG clusters show `1/1`, `Cluster in healthy state`, and `ContinuousArchiving=True`. All Argo CD `applications.argoproj.io` are `Synced` and `Healthy`.
 8. **Ceph full recovery:**
@@ -952,7 +954,7 @@ For Stages 3 and 4, pick one node that is **not** hosting `vmi/devbox` (check `k
   - Any CNPG `postgres-1` pods on the target node were evicted by the drain and came back healthy on another node, and `kubectl drain` succeeded without `--disable-eviction`.
   - `TalosUpgrade` reaches `status.phase: Succeeded` with a changed boot ID on the same `nodeIdentity` and its fence finalizer removed; `AccessRequest` ends in `Released`.
   - The node returns `Ready` within 10 minutes.
-  - All Section 3 between-node gates pass: `etcd` 3/3 healthy, 0 unenrolled ambient pods in `istio-cni-node`, 0 `:15008` refusals in `ztunnel`, BGP `3/3` established with 5 advertised routes, 0 `Pending` pods, all 6 CNPG clusters healthy + `ContinuousArchiving=True`, all Argo CD apps `Synced`/`Healthy`, Ceph `HEALTH_OK` with 100% PGs `active+clean`, 0 `rook-ceph-osd-host-*` PDBs, `noout` unset, and `balancer on`.
+  - All Section 3 between-node gates pass: `etcd` 3/3 healthy, 0 unenrolled ambient pods in `istio-cni-node`, 0 `:15008` refusals in `ztunnel`, BGP `3/3` established with 4 advertised routes, 0 `Pending` pods, all 6 CNPG clusters healthy + `ContinuousArchiving=True`, all Argo CD apps `Synced`/`Healthy`, Ceph `HEALTH_OK` with 100% PGs `active+clean`, 0 `rook-ceph-osd-host-*` PDBs, `noout` unset, and `balancer on`.
 
 ### Stage 4: Single-node Talos OS upgrade (`UpgradeOS`)
 

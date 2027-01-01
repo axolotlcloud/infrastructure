@@ -22,6 +22,10 @@ resources:
 - ./entra-id.identitysource.yaml
 - ./requester.yaml
 - ./httproute.yaml
+# Keep istio-upgrader's wave -1 policies and wave 2 role together; never
+# selectively sync or remove one without the other.
+- ./istio-upgrader.clusterrole.yaml
+- ./istio-upgrader.validatingadmissionpolicy.yaml
 - ./kyverno-cleanup.yaml
 - ./node-maintainer.clusterrole.yaml
 - ./node-maintenance-devbox-migrate.rbac.yaml
@@ -65,6 +69,9 @@ patches:
     - op: add
       path: /rules/6/resourceNames/-
       value: jita-argocd-refresh
+    - op: add
+      path: /rules/6/resourceNames/-
+      value: jita-istio-upgrader
 # Credential delivery is scoped strictly to devbox (talos-provider.rbac.yaml);
 # remove the unused upstream credential RBAC in the jita namespace.
 - patch: |-
@@ -83,11 +90,7 @@ patches:
       namespace: jita
 - target:
     kind: Namespace
-  patch: |
-    - op: add
-      path: /metadata/labels
-      value:
-        istio.io/dataplane-mode: ambient
+  path: ../../../common/istio/ambient-namespace.patch.yaml
 # jita-talos-manifest-sync may only hold its RBAC while the admission policy
 # that bounds it is enforcing: the policy syncs first, the bindings that grant
 # the RBAC sync last, and pruning removes them in the reverse order. Add or
