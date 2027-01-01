@@ -2,15 +2,15 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-- https://raw.githubusercontent.com/rook/rook/v1.19.12/deploy/examples/common.yaml
-- https://raw.githubusercontent.com/rook/rook/v1.19.12/deploy/examples/crds.yaml
-- https://raw.githubusercontent.com/rook/rook/v1.19.12/deploy/examples/operator.yaml
-- https://raw.githubusercontent.com/rook/rook/v1.19.12/deploy/examples/csi-operator.yaml
-- https://raw.githubusercontent.com/rook/rook/v1.19.12/deploy/examples/toolbox.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.20.11/deploy/examples/common.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.20.11/deploy/examples/crds.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.20.11/deploy/examples/operator.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.20.11/deploy/examples/csi-operator.yaml
+- https://raw.githubusercontent.com/rook/rook/v1.20.11/deploy/examples/toolbox.yaml
 - https://github.com/kubernetes-csi/external-snapshotter/client/config/crd?ref=v8.7.1
 - https://github.com/kubernetes-csi/external-snapshotter/deploy/kubernetes/snapshot-controller?ref=v8.3.0
-- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.19.12/deploy/examples/monitoring/rbac.yaml
-- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.19.12/deploy/examples/monitoring/localrules.yaml
+- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.20.11/deploy/examples/monitoring/rbac.yaml
+- https://raw.githubusercontent.com/rook/rook/refs/tags/v1.20.11/deploy/examples/monitoring/localrules.yaml
 - ./blockpool.yaml
 - ./cluster.yaml
 - ./dashboard.httproute.yaml
@@ -63,6 +63,37 @@ patches:
     - op: replace
       path: /spec/template/spec/containers/0/resources/requests/memory
       value: 128Mi
+# Rook 1.20 no longer creates the CSI CRs, so these keep the settings Rook 1.19 gave them.
+- target:
+    group: csi.ceph.io
+    kind: OperatorConfig
+    name: ceph-csi-operator-config
+  patch: |-
+    - op: add
+      path: /spec/driverSpecDefaults/clusterName
+      value: rook-ceph
+- target:
+    group: csi.ceph.io
+    kind: Driver
+    name: rook-ceph.cephfs.csi.ceph.com
+  patch: |-
+    # csi-cephfsplugin-groupsnapclass needs group snapshots.
+    - op: add
+      path: /spec/snapshotPolicy
+      value: volumeGroupSnapshot
+# Pruning these, e.g., on a revert to Rook 1.19, would remove the running CSI drivers.
+- target:
+    group: csi.ceph.io
+    kind: OperatorConfig|Driver
+  patch: &csi-keep |-
+    - op: add
+      path: /metadata/annotations
+      value:
+        argocd.argoproj.io/sync-options: Prune=false
+- target:
+    kind: ConfigMap
+    name: rook-csi-operator-image-set-configmap
+  patch: *csi-keep
 - target:
     kind: CustomResourceDefinition
   patch: |-
