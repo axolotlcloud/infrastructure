@@ -62,9 +62,9 @@ patches:
       path: /spec/template/spec/containers/0/resources
       value:
         requests:
-          memory: 512Mi
+          memory: 768Mi
         limits:
-          memory: 512Mi
+          memory: 768Mi
 - target:
     kind: Deployment
     name: ceph-csi-controller-manager
