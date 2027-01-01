@@ -139,6 +139,12 @@ in
       xdg.configFile."systemd/user/heeler-host-helper.service".force = true;
       xdg.configFile."systemd/user/default.target.wants/heeler-host-helper.service".force = true;
 
+      # Pi names its conversation for Heeler's Chat through this extension.
+      home.file.".pi/agent/extensions/heeler-session.js" = {
+        source = "${heeler-host-helper}/share/heeler/host-helper/app/extensions/heeler-session.js";
+        force = true;
+      };
+
       systemd.user.services.heeler-host-helper = {
         Unit = {
           Description = "Heeler Host Helper";
