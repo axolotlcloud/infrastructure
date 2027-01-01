@@ -27,7 +27,7 @@ Our hyperconverged, highly available Kubernetes cluster runs on 3 bare-metal mac
 - **Certificates:** [cert-manager](https://cert-manager.io/)
 - **Storage:** [Rook Ceph](https://rook.io/)
 - **Secrets Management:** [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets)
-- **Observability:** [Grafana](https://grafana.com/grafana/), [Hubble](https://github.com/cilium/hubble), [Kiali](https://kiali.io/), [Prometheus](https://prometheus.io/), [Loki](https://grafana.com/oss/loki/), [Alloy](https://grafana.com/oss/alloy-opentelemetry-collector/), and more
+- **Observability:** [Grafana](https://grafana.com/grafana/), [Hubble](https://github.com/cilium/hubble), [Prometheus](https://prometheus.io/), [Loki](https://grafana.com/oss/loki/), [Alloy](https://grafana.com/oss/alloy-opentelemetry-collector/), and more
 - **Infrastructure as Code:** [Crossplane](https://www.crossplane.io)
 - **GitOps:** [Argo CD](https://argoproj.github.io/cd/)
 - **Policy:** [Kyverno](https://kyverno.io/)

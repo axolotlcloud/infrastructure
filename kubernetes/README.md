@@ -16,6 +16,7 @@
 | Ceph          | https://ceph.axolotl.cloud              | Internal            |
 | Collabora     | https://office-collabora.axolotl.cloud  | Public and internal |
 | Dennis Pham   | https://dennispham.me                   | Public              |
+| Devbox        | ssh://devbox.axolotl.cloud              | Internal            |
 | Grafana       | https://grafana.axolotl.cloud           | Internal            |
 | Hubble        | https://hubble.axolotl.cloud            | Public              |
 | Immich        | https://photos.axolotl.cloud            | Public and internal |
