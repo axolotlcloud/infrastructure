@@ -13,6 +13,6 @@ helmCharts:
   releaseName: loki
   repo: https://grafana-community.github.io/helm-charts
   valuesFile: values.yaml
-  version: 22.8.0
+  version: 22.8.3
   apiVersions:
   - monitoring.coreos.com/v1/ServiceMonitor
