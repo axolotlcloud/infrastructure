@@ -12,6 +12,7 @@ spec:
   enablePDB: false
   storage:
     size: 10Gi
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-system-bookworm
   # Base backups + continuous WAL archiving to the private Ceph RGW store
   # (in-tree Barman Cloud; the Barman Cloud Plugin is not installed).
   backup:
