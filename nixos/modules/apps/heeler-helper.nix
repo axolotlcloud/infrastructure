@@ -66,6 +66,7 @@ let
         '
         node --check "$out/share/heeler/host-helper/app/main.js"
         node --check "$out/share/heeler/host-helper/app/usage-query.js"
+        node --check "$out/share/heeler/host-helper/app/extensions/heeler-session.js"
         runHook postInstallCheck
       '';
     };
