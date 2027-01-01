@@ -1,10 +1,11 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 
-# Built 2026-12-21; no matching version tag.
+# v3.41.4, released 2026-12-26.
 images:
 - name: ghcr.io/qdm12/gluetun
-  digest: sha256:6de0e8b9654e44b83eb74b78777b5d8acd05d157362bdd990086745a7412a468
+  newTag: v3.41.4
+  digest: sha256:b395fc6795b153dbbbee49e30a44b3684dc111e924d4ccdf0b48d9c42a40a3f6
 
 patches:
 - path: sidecar.yaml
