@@ -5,6 +5,7 @@ resources:
 - ./bgpadvertisement.yaml
 - ./bgpclusterconfig.yaml
 - ./bgppeerconfig.yaml
+- ./deny-oobm-egress.ciliumclusterwidenetworkpolicy.yaml
 # - ./gateway.yaml
 - ./hubble-ui.httproute.yaml
 - ./ippool.yaml
