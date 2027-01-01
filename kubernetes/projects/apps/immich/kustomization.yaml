@@ -17,19 +17,18 @@ resources:
 - ./secretstore.rbac.yaml
 - ./secretstore.yaml
 
-# Stopped for the v4 upgrade until its last pull request restores 3.
 replicas:
 - name: immich-machine-learning
-  count: 0
+  count: 3
 - name: immich-server
-  count: 0
+  count: 3
 
 helmCharts:
 - releaseName: immich
   namespace: immich
   name: immich
   repo: oci://ghcr.io/immich-app/immich-charts
-  version: 0.11.1
+  version: 0.14.0
   valuesFile: values.yaml
 
 patches:
