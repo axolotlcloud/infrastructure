@@ -165,3 +165,21 @@ rules:
   - get
   - list
   - watch
+---
+# Workaround for kyverno/kyverno#18351; remove once Kyverno fixes GeneratingPolicy RBAC checks.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:reports-controller:jita-accesscatalog-group-reader
+  labels:
+    rbac.kyverno.io/aggregate-to-reports-controller: "true"
+rules:
+- apiGroups:
+  - groups.azuread.upbound.io
+  resources:
+  - groups
+  - groups/status
+  verbs:
+  - get
+  - list
+  - watch

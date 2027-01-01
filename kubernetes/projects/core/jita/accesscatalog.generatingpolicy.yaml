@@ -49,7 +49,7 @@ spec:
   - name: objectId
     expression: object.status.atProvider.objectId
   generate:
-  - expression: >-
+  - expression: |-
       generator.Apply('', [
         {
           "apiVersion": dyn("jita.axolotl.cloud/v1alpha1"),
@@ -84,6 +84,7 @@ spec:
                 "subjects": dyn(["*"]),
                 "grants": dyn(["secrets-reader", "pod-operator", "pod-exec", "cnpg-backup", "devbox-migrate", "argocd-refresh", "talos-cluster-reader"])
               }),
+              // Admin and mutating Talos grants need a sign-in from the last five minutes.
               dyn({
                 "name": "admin-approvers",
                 "source": "entra-id",
@@ -417,6 +418,9 @@ spec:
                   })
                 })
               }),
+              // Talos os:admin for incidents the controller operations can't handle.
+              // Releasing the request doesn't revoke an issued certificate; it
+              // expires at the request's deadline.
               dyn({
                 "name": "talos-break-glass",
                 "provider": "talos",
