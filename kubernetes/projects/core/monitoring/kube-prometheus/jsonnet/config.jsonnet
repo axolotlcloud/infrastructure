@@ -28,6 +28,11 @@ local kp = (import 'kube-prometheus/main.libsonnet') +
     },
     prometheus+: {
       namespaces: [],
+      // Peaks on 3.12: 5.5Gi working set, 2.4Gi RSS.
+      resources: {
+        requests: { memory: '8Gi' },
+        limits: { memory: '8Gi' },
+      },
     },
     alertmanager+: {
       resources: resources('4m', '100Mi'),
