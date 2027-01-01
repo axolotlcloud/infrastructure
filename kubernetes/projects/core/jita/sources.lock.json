@@ -1,0 +1,9 @@
+[
+  {
+    "type": "git",
+    "url": "https://github.com/axolotlcloud/jita",
+    "ref": "v0.6.1",
+    "directory": "deploy",
+    "hash": "sha256-mqZLunhV7+Waif38sTqn5zcioASCYcpiHwA6p9eMTB8="
+  }
+]

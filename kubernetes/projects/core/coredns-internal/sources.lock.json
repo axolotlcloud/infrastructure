@@ -1,0 +1,9 @@
+[
+  {
+    "type": "chart",
+    "repo": "oci://codeberg.org/k8s-gateway/charts",
+    "name": "k8s-gateway",
+    "version": "4.0.1",
+    "hash": "sha256-jDNtcM2EXNHwTRgB05xOWrSApAI8MX/mJcgwdwgDoZs="
+  }
+]

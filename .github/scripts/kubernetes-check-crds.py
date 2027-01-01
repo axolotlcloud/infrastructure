@@ -8,7 +8,8 @@ renders each app the way Argo CD does, at the base ref and in the working
 tree, and validates every custom resource in the working tree against the CRDs
 the affected apps render at the base. Existing custom resources are also checked
 against the working tree's CRDs, which catches a CRD change that drops a field
-or version they still use.
+or version they still use. Remote bases and charts come from the prefetched
+sources (kubernetes-sources.py), except those only the base ref uses.
 
 Reads app directories from the arguments or, without arguments, from stdin.
 The base ref is $KUBERNETES_BASE_REF, else origin/main, else main. Run from the
@@ -42,6 +43,13 @@ def base_ref():
         if found.returncode == 0:
             return found.stdout.strip()
     sys.exit(f"Can't find the base ref {env or 'origin/main'}. Fetch it or set KUBERNETES_BASE_REF.")
+
+
+def link_sources(root, apps, *options):
+    """Points a copy of the apps at the prefetched remote bases and charts."""
+    script = os.path.join(os.path.dirname(__file__), "kubernetes-sources.py")
+    if subprocess.run([script, "link", *options, root, *apps]).returncode != 0:
+        sys.exit("Can't use the prefetched sources.")
 
 
 def render(app):
@@ -151,16 +159,22 @@ def main():
     short = base[:12]
     print(f"Base: {short}")
     tmp = tempfile.mkdtemp()
+    head = os.path.join(tmp, "head")
     try:
+        shutil.copytree("kubernetes", os.path.join(head, "kubernetes"), symlinks=True)
+        link_sources(head, apps)
         archive = subprocess.Popen(["git", "archive", base, "kubernetes"], stdout=subprocess.PIPE)
         with tarfile.open(fileobj=archive.stdout, mode="r|") as tar:
             tar.extractall(tmp, filter="data")
         if archive.wait() != 0:
             sys.exit(f"git archive {short} failed.")
+        base_apps = [app for app in apps if os.path.isdir(os.path.join(tmp, app))]
+        if base_apps:
+            link_sources(tmp, base_apps, "--allow-unlocked")
 
         head_objs, base_crds, base_ids, failed = {}, {}, set(), []
         for app in apps:
-            objs = render(app)
+            objs = render(os.path.join(head, app))
             if objs is None:
                 print(f"{app}: kustomize build failed")
                 failed.append(app)
@@ -169,10 +183,6 @@ def main():
             base_app = os.path.join(tmp, app)
             if not os.path.isdir(base_app):
                 continue
-            # Reuse the charts the head build pulled. kustomize keeps them in
-            # versioned directories, so a different version is still pulled.
-            if os.path.isdir(os.path.join(app, "charts")) and not os.path.exists(os.path.join(base_app, "charts")):
-                shutil.copytree(os.path.join(app, "charts"), os.path.join(base_app, "charts"), symlinks=True)
             base_objs = render(base_app)
             if base_objs is None:
                 print(f"{app}: kustomize build failed at {short}")

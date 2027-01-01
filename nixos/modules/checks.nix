@@ -3,7 +3,12 @@
 # it, and CI runs prek inside the default devShell, so both use these versions.
 {
   perSystem =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       # Upstream release binaries, so builds match Argo CD v3.6.7
       # (hack/tool-versions.sh) rather than whatever nixpkgs ships.
@@ -95,8 +100,95 @@
         kubernetes = "${kubernetesSchemas}/v${kubernetesVersion}-standalone-strict";
         crds-catalog = crdsCatalog;
       };
+
+      # Fetches an entry of an app's sources.lock.json. The name covers everything
+      # but the hash, so a changed entry with an old hash is fetched again.
+      fetchSource =
+        source:
+        let
+          id = builtins.hashString "sha256" (builtins.toJSON (removeAttrs source [ "hash" ]));
+          label =
+            {
+              file = baseNameOf source.url;
+              git = "${baseNameOf source.url}-${source.ref}";
+              chart = "${source.name}-${source.version}";
+            }
+            .${source.type};
+          name = lib.strings.sanitizeDerivationName "${label}-source-${builtins.substring 0 16 id}";
+          hash = if source.hash == "" then lib.fakeHash else source.hash;
+          chart =
+            pkgs.runCommand name
+              {
+                nativeBuildInputs = [
+                  helm
+                  pkgs.cacert
+                ];
+                impureEnvVars = lib.fetchers.proxyImpureEnvVars;
+                outputHashMode = "flat";
+                outputHash = hash;
+                chart = if lib.hasPrefix "oci://" source.repo then "${source.repo}/${source.name}" else source.name;
+                repo = lib.optionals (!lib.hasPrefix "oci://" source.repo) [
+                  "--repo"
+                  source.repo
+                ];
+                inherit (source) version;
+              }
+              ''
+                export HOME=$TMPDIR
+                mkdir pulled
+                for attempt in 1 2 3; do
+                  if helm pull "$chart" $repo --version "$version" --destination pulled; then
+                    mv pulled/*.tgz $out
+                    exit
+                  fi
+                  sleep $((attempt * 5))
+                done
+                exit 1
+              '';
+        in
+        {
+          file = pkgs.fetchurl {
+            inherit name hash;
+            inherit (source) url;
+          };
+          git = pkgs.fetchgit {
+            inherit name hash;
+            inherit (source) url;
+            rev = source.ref;
+            sparseCheckout = lib.optional (source.directory != "") "/${source.directory}";
+          };
+          chart = pkgs.runCommand "${name}-chart" { } "mkdir $out && tar -xzf ${chart} -C $out";
+        }
+        .${source.type};
+
+      # The remote bases and charts of each app that has a sources.lock.json,
+      # which .github/scripts/kubernetes-sources.py writes and reads.
+      kubernetes-sources = lib.listToAttrs (
+        map
+          (
+            lock:
+            let
+              app = baseNameOf (dirOf lock);
+            in
+            lib.nameValuePair app (
+              pkgs.linkFarm "kubernetes-sources-${app}" (
+                lib.imap0 (i: source: {
+                  name = toString i;
+                  path = fetchSource source;
+                }) (lib.importJSON lock)
+              )
+            )
+          )
+          (
+            lib.filter (path: baseNameOf path == "sources.lock.json") (
+              lib.filesystem.listFilesRecursive ../../kubernetes/projects
+            )
+          )
+      );
     in
     {
+      legacyPackages = { inherit kubernetes-sources; };
+
       packages = {
         inherit
           kustomize
