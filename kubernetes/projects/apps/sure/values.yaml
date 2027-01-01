@@ -38,6 +38,11 @@ rails:
       secretKeyRef:
         name: postgres-app
         key: uri
+  - name: REDIS_URL
+    valueFrom:
+      secretKeyRef:
+        name: sure-redis-secret
+        key: REDIS_URL
   - name: OIDC_CLIENT_SECRET
     valueFrom:
       secretKeyRef:
