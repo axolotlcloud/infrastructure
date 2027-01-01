@@ -48,6 +48,32 @@ spec:
   variables:
   - name: objectId
     expression: object.status.atProvider.objectId
+  - name: everydaySelector
+    expression: |-
+      dyn({
+        "matchExpressions": dyn([
+          dyn({
+            "key": "jita.axolotl.cloud/protected",
+            "operator": "DoesNotExist"
+          }),
+          dyn({
+            "key": "jita.axolotl.cloud/sensitive",
+            "operator": "DoesNotExist"
+          }),
+          dyn({
+            "key": "kubernetes.io/metadata.name",
+            "operator": "NotIn",
+            "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
+          })
+        ])
+      })
+  - name: talosNodes
+    expression: |-
+      dyn({
+        "axolotl-0": "10.0.10.10:50000",
+        "axolotl-1": "10.0.10.11:50000",
+        "axolotl-2": "10.0.10.12:50000"
+      })
   generate:
   - expression: |-
       generator.Apply('', [
@@ -111,23 +137,7 @@ spec:
                 "maxDuration": "2h",
                 "config": dyn({
                   "clusterRole": "jita-secrets-reader",
-                  "namespaceSelector": dyn({
-                    "matchExpressions": dyn([
-                      dyn({
-                        "key": "jita.axolotl.cloud/protected",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "jita.axolotl.cloud/sensitive",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "kubernetes.io/metadata.name",
-                        "operator": "NotIn",
-                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
-                      })
-                    ])
-                  })
+                  "namespaceSelector": variables.everydaySelector
                 })
               }),
               dyn({
@@ -138,23 +148,7 @@ spec:
                 "maxDuration": "4h",
                 "config": dyn({
                   "clusterRole": "jita-pod-operator",
-                  "namespaceSelector": dyn({
-                    "matchExpressions": dyn([
-                      dyn({
-                        "key": "jita.axolotl.cloud/protected",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "jita.axolotl.cloud/sensitive",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "kubernetes.io/metadata.name",
-                        "operator": "NotIn",
-                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
-                      })
-                    ])
-                  })
+                  "namespaceSelector": variables.everydaySelector
                 })
               }),
               dyn({
@@ -165,23 +159,7 @@ spec:
                 "maxDuration": "2h",
                 "config": dyn({
                   "clusterRole": "jita-pod-exec",
-                  "namespaceSelector": dyn({
-                    "matchExpressions": dyn([
-                      dyn({
-                        "key": "jita.axolotl.cloud/protected",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "jita.axolotl.cloud/sensitive",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "kubernetes.io/metadata.name",
-                        "operator": "NotIn",
-                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
-                      })
-                    ])
-                  })
+                  "namespaceSelector": variables.everydaySelector
                 })
               }),
               dyn({
@@ -192,23 +170,7 @@ spec:
                 "maxDuration": "1h",
                 "config": dyn({
                   "clusterRole": "jita-cnpg-backup",
-                  "namespaceSelector": dyn({
-                    "matchExpressions": dyn([
-                      dyn({
-                        "key": "jita.axolotl.cloud/protected",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "jita.axolotl.cloud/sensitive",
-                        "operator": "DoesNotExist"
-                      }),
-                      dyn({
-                        "key": "kubernetes.io/metadata.name",
-                        "operator": "NotIn",
-                        "values": dyn(["kube-node-lease", "kube-public", "kube-system"])
-                      })
-                    ])
-                  })
+                  "namespaceSelector": variables.everydaySelector
                 })
               }),
               dyn({
@@ -310,11 +272,7 @@ spec:
                 "maxDuration": "30m",
                 "config": dyn({
                   "roles": dyn(["os:reader"]),
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  })
+                  "endpoints": variables.talosNodes
                 })
               }),
               dyn({
@@ -326,11 +284,7 @@ spec:
                 "config": dyn({
                   "mode": "controller",
                   "operation": "EtcdSnapshot",
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  }),
+                  "endpoints": variables.talosNodes,
                   "maxSnapshotBytes": 2147483648
                 })
               }),
@@ -343,11 +297,7 @@ spec:
                 "config": dyn({
                   "mode": "controller",
                   "operation": "Reboot",
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  }),
+                  "endpoints": variables.talosNodes,
                   "allowPowercycle": true
                 })
               }),
@@ -360,11 +310,7 @@ spec:
                 "config": dyn({
                   "mode": "controller",
                   "operation": "UpgradeOS",
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  }),
+                  "endpoints": variables.talosNodes,
                   "allowedImagePattern": "^factory\\.talos\\.dev/metal-installer-secureboot/376567988ad370138ad8b2698212367b8edcb69b5fd68c80be1f2ec7d603b4ba:v1\\.[0-9]+\\.[0-9]+$",
                   "maxMinorStep": 1
                 })
@@ -378,11 +324,7 @@ spec:
                 "config": dyn({
                   "mode": "controller",
                   "operation": "UpgradeK8s",
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  }),
+                  "endpoints": variables.talosNodes,
                   "maxMinorStep": 1
                 })
               }),
@@ -395,11 +337,7 @@ spec:
                 "config": dyn({
                   "mode": "controller",
                   "operation": "Rollback",
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  })
+                  "endpoints": variables.talosNodes
                 })
               }),
               dyn({
@@ -411,11 +349,7 @@ spec:
                 "config": dyn({
                   "mode": "controller",
                   "operation": "ClearFence",
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  })
+                  "endpoints": variables.talosNodes
                 })
               }),
               // Talos os:admin for incidents the controller operations can't handle.
@@ -430,11 +364,7 @@ spec:
                 "config": dyn({
                   "breakGlass": true,
                   "roles": dyn(["os:admin"]),
-                  "endpoints": dyn({
-                    "axolotl-0": "10.0.10.10:50000",
-                    "axolotl-1": "10.0.10.11:50000",
-                    "axolotl-2": "10.0.10.12:50000"
-                  })
+                  "endpoints": variables.talosNodes
                 })
               })
             ])
