@@ -14,12 +14,7 @@ spec:
     spec:
       containers:
       - name: collabora
-        image: collabora/code:25.04.9.4.1
-        command:
-        - /bin/sh
-        args:
-        - -c
-        - coolconfig generate-proof-key && /start-collabora-online.sh
+        image: collabora/code:26.04.7.1.1
         envFrom:
         - configMapRef:
             name: collabora-config
@@ -40,7 +35,14 @@ spec:
           mountPath: /etc/opencloud/opencloud.yaml
           subPath: opencloud.yaml
           readOnly: true
+        - name: wopi-proof
+          mountPath: /etc/coolwsd/proof_key
+          subPath: proof_key
+          readOnly: true
       volumes:
       - name: opencloud-config
         secret:
           secretName: opencloud-config-secret
+      - name: wopi-proof
+        secret:
+          secretName: collabora-wopi-proof
