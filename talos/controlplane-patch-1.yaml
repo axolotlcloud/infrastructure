@@ -4,4 +4,8 @@ machine:
     - interface: enp7s0
       addresses:
       - 10.0.10.11/24
-    hostname: axolotl-1
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+auto: "off"
+hostname: axolotl-1
