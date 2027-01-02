@@ -7,6 +7,19 @@ resources:
 
 patches:
 - target:
+    kind: Deployment
+    name: grafana-operator-controller-manager
+    namespace: grafana
+  patch: |-
+    - op: remove
+      path: /spec/template/spec/containers/0/resources/limits/cpu
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/requests/memory
+      value: 192Mi
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/limits/memory
+      value: 192Mi
+- target:
     kind: CustomResourceDefinition
   patch: |-
     - op: add

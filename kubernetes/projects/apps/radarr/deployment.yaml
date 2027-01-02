@@ -25,7 +25,7 @@ spec:
             name: radarr-gluetun-secret
       containers:
       - name: radarr
-        image: lscr.io/linuxserver/radarr:5.18.4
+        image: lscr.io/linuxserver/radarr:7.1.2
         imagePullPolicy: IfNotPresent
         resources:
           requests:
