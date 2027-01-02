@@ -116,7 +116,7 @@ seLinuxOptions:
 # Use `useAppArmorAnnotation: true` to set up appArmor profile via `container.apparmor.security.beta.kubernetes.io` annotation.
 # This is required for Kubernetes 1.29 (and earlier) which does not support setting appArmorProfile in the
 # securityContext. Otherwise, appArmor profile will be set via appArmorProfile setting in securityContext.
-useAppArmorAnnotation: true
+useAppArmorAnnotation: false
 
 resources:
   requests:
