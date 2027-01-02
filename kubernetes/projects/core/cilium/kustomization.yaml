@@ -15,7 +15,7 @@ helmCharts:
   releaseName: cilium
   repo: https://helm.cilium.io
   valuesFile: values.yaml
-  version: 1.19.12
+  version: 1.20.6
   includeCRDs: true
 
 patches:
