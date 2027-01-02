@@ -73,6 +73,7 @@
           "/ceph.rook.io"
           "/cert-manager.io"
           "/cilium.io"
+          "/csi.ceph.io"
           "/extensions.istio.io"
           "/external-secrets.io"
           "/gateway.networking.k8s.io"
@@ -88,7 +89,7 @@
           "/redis.redis.opstreelabs.in"
           "/snapshot.storage.k8s.io"
         ];
-        hash = "sha256-QvBt4Tg+pK0oG6gMusbJuUs09udA/hEtMQ8dntmd2PM=";
+        hash = "sha256-QM0+9nWDusYYabbhLkxSnKpjG25NMnxi5E8NNcWKFz8=";
       };
 
       kubeconform-schemas = pkgs.linkFarm "kubeconform-schemas" {
