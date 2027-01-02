@@ -1,0 +1,9 @@
+[
+  {
+    "type": "chart",
+    "repo": "https://charts.jetstack.io",
+    "name": "cert-manager",
+    "version": "v1.22.0",
+    "hash": "sha256-Migqd3rWpXGZYNyXkod1IL+iCd1TROJ/ZChg8ovRkwE="
+  }
+]

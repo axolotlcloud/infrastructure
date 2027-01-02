@@ -1,0 +1,49 @@
+[
+  {
+    "type": "git",
+    "url": "https://github.com/kubernetes-csi/external-snapshotter",
+    "ref": "v8.3.0",
+    "hash": "sha256-DW5KoFcUoheOq3DWyY6Y5/xTnPqxbpfKL8AH7RU3zeY="
+  },
+  {
+    "type": "git",
+    "url": "https://github.com/kubernetes-csi/external-snapshotter",
+    "ref": "v8.7.1",
+    "hash": "sha256-LATO3qIkU+tr6drZ7ePGlKwPlANQCbpj167gmKrQWDs="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/rook/rook/refs/tags/v1.18.11/deploy/examples/monitoring/localrules.yaml",
+    "hash": "sha256-A7xVChbDHbABsSUXjSfB4A9CX4snMUAxRlYNA3ZctmQ="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/rook/rook/refs/tags/v1.18.11/deploy/examples/monitoring/rbac.yaml",
+    "hash": "sha256-s1H2KsfYNn6wSFHzv+SkkGd/SQWW3Scq42Pa7edBgyw="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/common.yaml",
+    "hash": "sha256-oMFGmdCbthcIEuOxuPuLSgFScp5LCrGgdtfgmtWX7Qs="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/crds.yaml",
+    "hash": "sha256-pBoYdkUgO4zpgdVkxPvh1xymL5XAKjcBhv3CIPv3FPo="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/csi-operator.yaml",
+    "hash": "sha256-/bGri3Q023jlJIjS5IIqrZfl+0xqfsnl+vwn/dNbYT0="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/operator.yaml",
+    "hash": "sha256-7l1iPFINJzk0DDmSQQmwnJO3BcXxs+IOFsQDrWM8ePg="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/rook/rook/v1.18.11/deploy/examples/toolbox.yaml",
+    "hash": "sha256-OA2vL4QEwykdDgpcOdvUQiCsVT2ZCQ4i2xSeVznpz6I="
+  }
+]

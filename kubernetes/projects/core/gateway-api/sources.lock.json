@@ -1,0 +1,7 @@
+[
+  {
+    "type": "file",
+    "url": "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/experimental-install.yaml",
+    "hash": "sha256-StFXOSLDnDalgGIShi2RNym319LJn60JlmzPrVUF2ko="
+  }
+]

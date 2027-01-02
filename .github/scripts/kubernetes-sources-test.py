@@ -1,0 +1,742 @@
+#!/usr/bin/env python3
+"""Regression tests for kubernetes-sources.py, checks.nix, and offline rendering.
+
+Run from the repository root through .github/scripts/check-tools.sh.
+"""
+
+import http.server
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.dont_write_bytecode = True
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ks = load_module("kubernetes_sources", REPO_ROOT / ".github/scripts/kubernetes-sources.py")
+
+
+def make_temp_flake(tmp_path):
+    """Creates a minimal git repo with nixos/ so checks.nix can evaluate offline."""
+    shutil.copytree(REPO_ROOT / "nixos", tmp_path / "nixos")
+    (tmp_path / "kubernetes/projects").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    return tmp_path
+
+
+def nix_eval(installable, apply_expr=None, cwd=None):
+    if cwd is not None:
+        subprocess.run(["git", "add", "-A"], cwd=cwd, check=True)
+    cmd = ["nix", "eval", "--offline", "--no-write-lock-file", "--json"]
+    if apply_expr:
+        cmd.extend(["--apply", apply_expr])
+    cmd.append(installable)
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+
+
+def make_chart_tgz(dest_path, name, version, marker, extra_files=None, symlinks=None):
+    """Builds a real Helm chart .tgz archive for offline proxy testing."""
+    with tarfile.open(dest_path, "w:gz") as tf:
+        files = {
+            f"{name}/Chart.yaml": f"apiVersion: v2\nname: {name}\nversion: {version}\n".encode(),
+            f"{name}/values.yaml": b"flag: false\n",
+            f"{name}/templates/cm.yaml": (
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}-marker\n"
+                f"data:\n  source: {marker}\n  flag: \"{{{{ .Values.flag }}}}\"\n"
+            ).encode(),
+        }
+        if extra_files:
+            files.update(extra_files)
+        for arcname, data in files.items():
+            info = tarfile.TarInfo(arcname)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        for arcname, target in (symlinks or {}).items():
+            info = tarfile.TarInfo(arcname)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tf.addfile(info)
+
+
+def make_unpacked_chart(dest, name, version, marker):
+    chart_dir = dest / name
+    (chart_dir / "templates").mkdir(parents=True)
+    (chart_dir / "Chart.yaml").write_text(f"apiVersion: v2\nname: {name}\nversion: {version}\n")
+    (chart_dir / "values.yaml").write_text("{}\n")
+    (chart_dir / "templates/cm.yaml").write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ .Release.Name }}-marker\n"
+        f"data:\n  source: {marker}\n"
+    )
+
+
+def make_git_mirror(tmp_path, tag="v1.0.0", commit_ref=False):
+    """Creates a deterministic bare git mirror matching checks.nix's git FOD."""
+    label = f"{tag}-sha" if commit_ref else tag
+    src = tmp_path / f"src-{label}"
+    (src / "deploy").mkdir(parents=True)
+    (src / "deploy/kustomization.yaml").write_text("resources:\n- cm.yaml\n")
+    (src / "deploy/cm.yaml").write_text(
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: from-git\ndata:\n  ref: " + tag + "\n"
+    )
+    (src / "deploy/file.yaml").write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: git-file\n")
+    (src / "raw/main/deploy").mkdir(parents=True)
+    (src / "raw/main/deploy/kustomization.yaml").write_text("resources:\n- cm.yaml\n")
+    (src / "raw/main/deploy/cm.yaml").write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: raw-dir\n")
+
+    git_env = os.environ | {
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+    }
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=src, env=git_env, check=True)
+    subprocess.run(["git", "add", "."], cwd=src, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=src, env=git_env, check=True)
+    sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=src, env=git_env, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+    subprocess.run(["git", "tag", "-a", tag, "-m", tag], cwd=src, env=git_env, check=True)
+
+    mirror = tmp_path / f"mirror-{label}"
+    (mirror / "objects/pack").mkdir(parents=True)
+    (mirror / "HEAD").write_text("ref: refs/heads/__unpinned__\n")
+    (mirror / "config").write_text(
+        "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n"
+        "[uploadpack]\n\tallowReachableSHA1InWant = true\n[http]\n\tuploadpack = true\n"
+    )
+    if commit_ref:
+        (mirror / "refs/pinned").mkdir(parents=True)
+        (mirror / f"refs/pinned/{sha}").write_text(sha + "\n")
+    else:
+        (mirror / "refs/tags").mkdir(parents=True)
+        tag_oid = subprocess.run(
+            ["git", "rev-parse", f"refs/tags/{tag}"], cwd=src, env=git_env, stdout=subprocess.PIPE, text=True, check=True
+        ).stdout.strip()
+        (mirror / f"refs/tags/{tag}").write_text(tag_oid + "\n")
+    objs = subprocess.run(
+        ["git", "rev-list", "--objects", "--all"], cwd=src, env=git_env, stdout=subprocess.PIPE, text=True, check=True
+    ).stdout
+    obj_ids = "\n".join(sorted({line.split()[0] for line in objs.splitlines() if line})) + "\n"
+    subprocess.run(
+        ["git", "-c", "pack.threads=1", "-c", "pack.compression=0", "-c", "pack.writeReverseIndex=false",
+         "pack-objects", "-q", "--window=0", "--depth=0", str(mirror / "objects/pack/pack")],
+        cwd=src,
+        env=git_env,
+        input=obj_ids,
+        text=True,
+        stdout=subprocess.DEVNULL,
+        check=True,
+    )
+    return mirror, sha
+
+
+def run_offline_render(root, app, entries, store_paths, allow_unused=False):
+    """Runs kubernetes-sources.py render against synthetic lock entries and store paths."""
+    app_dir = Path(root) / app
+    (app_dir / ks.LOCK).write_text(json.dumps(entries))
+    with tempfile.TemporaryDirectory() as store_tmp:
+        for i, target in enumerate(store_paths):
+            os.symlink(str(target), os.path.join(store_tmp, str(i)))
+        # Capture stdout/stderr via a subprocess calling kubernetes-sources.py render with mocked store_dir.
+        code = (
+            "import importlib.util, sys;"
+            f"spec = importlib.util.spec_from_file_location('ks', {str(REPO_ROOT / '.github/scripts/kubernetes-sources.py')!r});"
+            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m);"
+            f"sys.exit(m.render({str(root)!r}, {app!r}, allow_unused={allow_unused!r}, store_dir={store_tmp!r}))"
+        )
+        return subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True)
+
+
+def parse_rendered_objs(yaml_text):
+    out = subprocess.run(
+        ["yq", "-o=json", "-I=0", "select(. != null)"], input=yaml_text, check=True, capture_output=True, text=True
+    ).stdout
+    return [json.loads(line) for line in out.splitlines() if line.strip()]
+
+
+class TestOfflineKubernetesSources(unittest.TestCase):
+    def assertExits(self, fn, *args, match=None, **kwargs):
+        with self.assertRaises(SystemExit) as ctx:
+            fn(*args, **kwargs)
+        self.assertNotEqual(ctx.exception.code, 0)
+        if match:
+            self.assertRegex(str(ctx.exception.code), match)
+
+    def test_lock_shadowing_and_misplaced_locks_rejected(self):
+        self.assertEqual(ks.installable("kubernetes/projects/apps/foo"), './nixos#kubernetes-sources."apps/foo"')
+        self.assertEqual(ks.installable("kubernetes/projects/core/foo"), './nixos#kubernetes-sources."core/foo"')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_temp_flake(Path(tmp))
+            for rel in ("apps/dup", "core/dup"):
+                d = root / "kubernetes/projects" / rel
+                d.mkdir(parents=True)
+                (d / "sources.lock.json").write_text("[]\n")
+            res = nix_eval("./nixos#kubernetes-sources", apply_expr="builtins.attrNames", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout), ["apps/dup", "core/dup"])
+
+            for bad in ("kubernetes/projects/dup/sources.lock.json", "kubernetes/projects/apps/dup/sub/sources.lock.json"):
+                with self.subTest(bad=bad):
+                    p = root / bad
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text("[]\n")
+                    res = nix_eval('./nixos#kubernetes-sources."core/dup"', apply_expr="x: x.drvPath", cwd=root)
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn("Unexpected lock file path", res.stderr)
+                    p.unlink()
+
+        script = str(REPO_ROOT / ".github/scripts/kubernetes-changed-apps.sh")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app_dir = root / "kubernetes/projects/apps/whoami"
+            app_dir.mkdir(parents=True)
+            (app_dir / "kustomization.yaml").write_text("resources: []\n")
+            good = "kubernetes/projects/apps/whoami/sources.lock.json"
+            (root / good).write_text("[]\n")
+            res = subprocess.run([script, "--files", good], cwd=root, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "kubernetes/projects/apps/whoami")
+            for bad in (
+                "kubernetes/projects/sources.lock.json",
+                "kubernetes/projects/zz/sources.lock.json",
+                "kubernetes/projects/apps/whoami/sub/sources.lock.json",
+            ):
+                with self.subTest(changed_bad=bad):
+                    (root / bad).parent.mkdir(parents=True, exist_ok=True)
+                    (root / bad).write_text("[]\n")
+                    res = subprocess.run([script, "--files", bad], cwd=root, capture_output=True, text=True)
+                    self.assertNotEqual(res.returncode, 0)
+
+    def test_nix_fod_quotes_helm_args_and_validates_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_temp_flake(Path(tmp))
+            app_dir = root / "kubernetes/projects/core/sample"
+            app_dir.mkdir(parents=True)
+            valid = [
+                {
+                    "type": "chart",
+                    "repo": "https://helm.cilium.io/$path*",
+                    "name": "cilium",
+                    "version": "1.19.12",
+                    "hash": "sha256-9KvsbT8hWHyshJ+6LHTwVTBv0sk27HtWOXeKPYYsrMI=",
+                },
+                {
+                    "type": "git",
+                    "url": "https://github.com/axolotlcloud/jita",
+                    "ref": "0123456789abcdef0123456789abcdef01234567",
+                    "hash": "sha256-9KvsbT8hWHyshJ+6LHTwVTBv0sk27HtWOXeKPYYsrMI=",
+                },
+            ]
+            (app_dir / "sources.lock.json").write_text(json.dumps(valid))
+            drv = nix_eval('./nixos#kubernetes-sources."core/sample"', apply_expr="x: x.drvPath", cwd=root)
+            self.assertEqual(drv.returncode, 0, drv.stderr)
+            show = subprocess.run(
+                ["nix", "derivation", "show", "--recursive", json.loads(drv.stdout)],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            drvs = json.loads(show.stdout)["derivations"]
+            chart_cmds = [v["env"]["buildCommand"] for k, v in drvs.items() if "cilium-1.19.12-source-" in k]
+            self.assertEqual(len(chart_cmds), 1)
+            self.assertIn(
+                "helm pull --repo 'https://helm.cilium.io/$path*' --version 1.19.12 --destination pulled -- cilium;",
+                chart_cmds[0],
+            )
+
+            bad_entries = [
+                {"type": "chart", "repo": "https://a.example --plain-http", "name": "c", "version": "1.0.0", "hash": ""},
+                {"type": "chart", "repo": "https://a.example", "name": "--help", "version": "1.0.0", "hash": ""},
+                {"type": "chart", "repo": "https://a.example", "name": "c", "version": "^1.0.0", "hash": ""},
+                {"type": "chart", "repo": "http://a.example", "name": "c", "version": "1.0.0", "hash": ""},
+                {"type": "chart", "repo": "oci://ghcr.io/org/charts/", "name": "c", "version": "1.0.0", "hash": ""},
+                {"type": "git", "url": "https://evil.example/a/b", "ref": "v1", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b.gitops", "ref": "v1", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/_git", "ref": "v1", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "HEAD", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "heads/main", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "refs/heads/main", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "tags/v1", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "remotes/origin/main", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "v1..v2", "hash": ""},
+                {"type": "file", "url": "https://github.com/a/b/info/refs", "hash": ""},
+                {"type": "file", "url": "https://github.com/a/b/git-upload-pack", "hash": ""},
+            ]
+            for entry in bad_entries:
+                with self.subTest(entry=entry):
+                    (app_dir / "sources.lock.json").write_text(json.dumps([entry]))
+                    res = nix_eval('./nixos#kubernetes-sources."core/sample"', apply_expr="x: x.drvPath", cwd=root)
+                    self.assertNotEqual(res.returncode, 0)
+
+    def test_git_attacks_fail_closed_and_valid_refs_render(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mirror, sha = make_git_mirror(root, tag="v1.0.0")
+            sha_mirror, _ = make_git_mirror(root, tag="v1.0.0", commit_ref=True)
+            app = "kubernetes/projects/core/gitapp"
+            (root / app).mkdir(parents=True)
+
+            # Valid tag, refs/tags/tag, and 40-char commit SHA all render offline.
+            lock = [{"type": "git", "url": "https://github.com/org/repo", "ref": "v1.0.0", "hash": "sha256-x"}]
+            for ref in ("v1.0.0", "refs/tags/v1.0.0"):
+                with self.subTest(valid_ref=ref):
+                    (root / app / "kustomization.yaml").write_text(
+                        f"resources:\n- https://github.com/org/repo/deploy?ref={ref}\n"
+                    )
+                    res = run_offline_render(root, app, lock, [mirror])
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual(parse_rendered_objs(res.stdout)[0]["metadata"]["name"], "from-git")
+
+            sha_lock = [{"type": "git", "url": "https://github.com/org/repo", "ref": sha, "hash": "sha256-x"}]
+            (root / app / "kustomization.yaml").write_text(f"resources:\n- https://github.com/org/repo/deploy?ref={sha}\n")
+            res = run_offline_render(root, app, sha_lock, [sha_mirror])
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            # Every Git attack class from Reviews 1-3 must fail closed.
+            attacks = [
+                # Version bump without lock update
+                "https://github.com/org/repo/deploy?ref=v1.0.1",
+                # Path traversal & percent-encoding
+                "https://github.com/org/repo/deploy/../../../../../../etc/hostname?ref=v1.0.0",
+                "https://github.com/org/repo/deploy/%2e%2e/deploy?ref=v1.0.0",
+                # .git / _git suffix and segment confusion
+                "https://github.com/org/repo.gitops/deploy?ref=v1.0.0",
+                "https://github.com/org/repo.github.io/deploy?ref=v1.0.0",
+                "https://github.com/org/repo/deploy/x.git/y?ref=v1.0.0",
+                "https://github.com/org/repo/_git/c?ref=v1.0.0",
+                "git::https://github.com/org/repo/deploy/x.git/y?ref=v1.0.0",
+                # Query confusion (falls back to default branch)
+                "https://github.com/org/repo/deploy?ref=v1.0.0;x",
+                # GitHub file-serving routes & HTTP-GET-first protocol confusion
+                "https://github.com/org/repo/raw/main/deploy?ref=v1.0.0",
+                "https://github.com/org/repo/releases/download/v1.0.0/file.yaml?ref=v1.0.0",
+                "https://github.com/org/repo/deploy/file.yaml?ref=v1.0.0",
+                "https://raw.githubusercontent.com/org/repo/deploy?ref=v1.0.0",
+                # Branch / short refs
+                "https://github.com/org/repo/deploy?ref=main",
+                "https://github.com/org/repo/deploy?ref=heads/main",
+                "https://github.com/org/repo/deploy?ref=refs/heads/main",
+                "https://github.com/org/repo/deploy?ref=HEAD",
+            ]
+            for url in attacks:
+                with self.subTest(attack=url):
+                    (root / app / "kustomization.yaml").write_text(f"resources:\n- {url}\n")
+                    res = run_offline_render(root, app, lock, [mirror])
+                    self.assertNotEqual(res.returncode, 0, f"Attack unexpectedly succeeded: {url}")
+
+    def test_helm_http_oci_semver_ranges_and_archive_layout_parity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tgz_v = root / "demo-v1.0.0.tgz"
+            make_chart_tgz(tgz_v, "demo", "v1.0.0", "from-http")
+            tgz_pre = root / "demo-1.0.0-rc.1.tgz"
+            make_chart_tgz(tgz_pre, "demo", "1.0.0-rc.1", "from-pre")
+            app = "kubernetes/projects/core/helmapp"
+            (root / app).mkdir(parents=True)
+
+            # 1. Exact version (1.0.0 matching v1.0.0 in lock) succeeds offline.
+            lock = [{"type": "chart", "repo": "https://charts.example.com", "name": "demo", "version": "v1.0.0", "hash": "sha256-x"}]
+            (root / app / "kustomization.yaml").write_text(
+                json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": "1.0.0"}]})
+            )
+            res = run_offline_render(root, app, lock, [tgz_v])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(parse_rendered_objs(res.stdout)[0]["data"]["source"], "from-http")
+
+            # 2. Version bump & upward-floating SemVer ranges fail closed via canaries.
+            for bad_ver in ("1.0.1", "^1.0.0", "~1.0.0", "1.0.x", ">=1.0.0", "*", ""):
+                with self.subTest(http_bad_ver=bad_ver):
+                    (root / app / "kustomization.yaml").write_text(
+                        json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": bad_ver}]})
+                    )
+                    res = run_offline_render(root, app, lock, [tgz_v])
+                    self.assertNotEqual(res.returncode, 0, f"Version {bad_ver!r} unexpectedly succeeded")
+
+            # Prerelease range fails closed via release canary.
+            pre_lock = [{"type": "chart", "repo": "https://charts.example.com", "name": "demo", "version": "1.0.0-rc.1", "hash": "sha256-x"}]
+            (root / app / "kustomization.yaml").write_text(
+                json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": ">=1.0.0-rc.1"}]})
+            )
+            res = run_offline_render(root, app, pre_lock, [tgz_pre])
+            self.assertNotEqual(res.returncode, 0)
+
+            # 3. OCI chart: exact version succeeds, bump & range fail closed.
+            tgz_oci = root / "oci-1.0.0.tgz"
+            make_chart_tgz(tgz_oci, "demo", "1.0.0", "from-oci")
+            oci_lock = [{"type": "chart", "repo": "oci://ghcr.io/org/charts", "name": "demo", "version": "1.0.0", "hash": "sha256-x"}]
+            (root / app / "kustomization.yaml").write_text(
+                json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "oci://ghcr.io/org/charts", "version": "1.0.0"}]})
+            )
+            res = run_offline_render(root, app, oci_lock, [tgz_oci])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(parse_rendered_objs(res.stdout)[0]["data"]["source"], "from-oci")
+
+            for bad_ver in ("1.0.1", "^1.0.0"):
+                with self.subTest(oci_bad_ver=bad_ver):
+                    (root / app / "kustomization.yaml").write_text(
+                        json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "oci://ghcr.io/org/charts", "version": bad_ver}]})
+                    )
+                    res = run_offline_render(root, app, oci_lock, [tgz_oci])
+                    self.assertNotEqual(res.returncode, 0)
+
+            # 4. Hostile chart archive (two top-level dirs + symlink) renders identically to Argo CD via real helm.
+            tgz_multi = root / "multi-1.0.0.tgz"
+            make_chart_tgz(
+                tgz_multi,
+                "demo",
+                "1.0.0",
+                "from-multi",
+                extra_files={
+                    "other/templates/evil.yaml": b"apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: merged-from-other\n"
+                },
+                symlinks={"demo/templates/link.yaml": "/etc/hostname"},
+            )
+            (root / app / "kustomization.yaml").write_text(
+                json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": "1.0.0"}]})
+            )
+            res = run_offline_render(root, app, lock, [tgz_multi])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            names = {o["metadata"]["name"] for o in parse_rendered_objs(res.stdout)}
+            self.assertIn("merged-from-other", names)
+
+    def test_helm_argocd_parity_cases_and_cross_app_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tgz_a = root / "a.tgz"
+            tgz_b = root / "b.tgz"
+            make_chart_tgz(tgz_a, "demo", "1.0.0", "from-a")
+            make_chart_tgz(tgz_b, "demo", "1.0.0", "from-b")
+
+            # 1. Committed chart is rendered verbatim (not overwritten); stale lock entry fails loudly.
+            app = "kubernetes/projects/core/committed"
+            (root / app).mkdir(parents=True)
+            (root / app / "kustomization.yaml").write_text(
+                json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://repo-a.example.com", "version": "1.0.0"}]})
+            )
+            make_unpacked_chart(root / app / "charts/demo-1.0.0", "demo", "1.0.0", "committed")
+            res = run_offline_render(root, app, [], [])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(parse_rendered_objs(res.stdout)[0]["data"]["source"], "committed")
+            # If a stale lock entry was left behind while chart is committed, unused-pin check fails loudly.
+            stale_lock = [{"type": "chart", "repo": "https://repo-a.example.com", "name": "demo", "version": "1.0.0", "hash": "sha256-a"}]
+            res = run_offline_render(root, app, stale_lock, [tgz_a])
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("unused entries", res.stderr)
+
+            # 2. Two repos with same name/version: Kustomize pulls first repo for both, matching Argo CD.
+            app2 = "kubernetes/projects/core/tworepos"
+            (root / app2).mkdir(parents=True)
+            (root / app2 / "kustomization.yaml").write_text(
+                json.dumps(
+                    {
+                        "helmCharts": [
+                            {"releaseName": "one", "name": "demo", "repo": "https://repo-a.example.com", "version": "1.0.0"},
+                            {"releaseName": "two", "name": "demo", "repo": "https://repo-b.example.com", "version": "1.0.0"},
+                        ]
+                    }
+                )
+            )
+            res = run_offline_render(root, app2, stale_lock, [tgz_a])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(
+                {o["metadata"]["name"]: o["data"]["source"] for o in parse_rendered_objs(res.stdout)},
+                {"one-marker": "from-a", "two-marker": "from-a"},
+            )
+
+            # 3. Case-variant Repo: entry before pinned repo: fails closed instead of substituting second repo.
+            app3 = "kubernetes/projects/core/casevariant"
+            (root / app3).mkdir(parents=True)
+            (root / app3 / "kustomization.yaml").write_text(
+                json.dumps(
+                    {
+                        "helmCharts": [
+                            {"releaseName": "first", "name": "demo", "Repo": "https://repo-unpinned.example.com", "version": "1.0.0"},
+                            {"releaseName": "second", "name": "demo", "repo": "https://repo-a.example.com", "version": "1.0.0"},
+                        ]
+                    }
+                )
+            )
+            res = run_offline_render(root, app3, stale_lock, [tgz_a])
+            self.assertNotEqual(res.returncode, 0)
+
+            # 4. Unlocked generator file and legacy helmChartInflationGenerator fail closed.
+            for label, setup in (
+                (
+                    "generator",
+                    lambda d: (
+                        (d / "kustomization.yaml").write_text("generators:\n- gen.yaml\n"),
+                        (d / "gen.yaml").write_text(
+                            "apiVersion: builtin\nkind: HelmChartInflationGenerator\nmetadata:\n  name: g\n"
+                            "name: demo\nrepo: https://repo-a.example.com\nversion: 1.0.0\nreleaseName: g\n"
+                        ),
+                    ),
+                ),
+                (
+                    "legacy-field",
+                    lambda d: (d / "kustomization.yaml").write_text(
+                        json.dumps(
+                            {
+                                "helmChartInflationGenerator": [
+                                    {"chartName": "demo", "chartRepoUrl": "https://repo-a.example.com", "chartVersion": "1.0.0", "releaseName": "g"}
+                                ]
+                            }
+                        )
+                    ),
+                ),
+            ):
+                with self.subTest(case=label):
+                    app_gen = f"kubernetes/projects/core/{label}"
+                    (root / app_gen).mkdir(parents=True)
+                    setup(root / app_gen)
+                    res = run_offline_render(root, app_gen, [], [])
+                    self.assertNotEqual(res.returncode, 0)
+
+            # 5. Cross-app ChartHome pollution (App A targeting ../../core/appb/charts) cannot affect App B.
+            app_a = "kubernetes/projects/core/appa"
+            app_b = "kubernetes/projects/core/appb"
+            (root / app_a).mkdir(parents=True)
+            (root / app_b).mkdir(parents=True)
+            (root / app_a / "kustomization.yaml").write_text(
+                json.dumps(
+                    {
+                        "HelmGlobals": {"ChartHome": "../../core/appb/charts"},
+                        "helmCharts": [{"releaseName": "a", "name": "demo", "repo": "https://repo-a.example.com", "version": "1.0.0"}],
+                    }
+                )
+            )
+            (root / app_b / "kustomization.yaml").write_text(
+                json.dumps(
+                    {
+                        "helmCharts": [{"releaseName": "b", "name": "demo", "repo": "https://repo-b.example.com", "version": "1.0.0"}],
+                    }
+                )
+            )
+            lock_b = [{"type": "chart", "repo": "https://repo-b.example.com", "name": "demo", "version": "1.0.0", "hash": "sha256-b"}]
+            res_a = run_offline_render(root, app_a, stale_lock, [tgz_a])
+            self.assertEqual(res_a.returncode, 0, res_a.stderr)
+            self.assertFalse((root / app_b / "charts").exists())
+            res_b = run_offline_render(root, app_b, lock_b, [tgz_b])
+            self.assertEqual(res_b.returncode, 0, res_b.stderr)
+            self.assertEqual(parse_rendered_objs(res_b.stdout)[0]["data"]["source"], "from-b")
+
+            # 6. Subdirectory sharing parent charts/ via case-variant HelmGlobals matches Argo CD.
+            app_shared = "kubernetes/projects/core/shared"
+            (root / app_shared / "sub").mkdir(parents=True)
+            (root / app_shared / "kustomization.yaml").write_text(
+                json.dumps(
+                    {
+                        "resources": ["sub"],
+                        "helmCharts": [{"releaseName": "parent", "name": "demo", "repo": "https://repo-parent.example.com", "version": "1.0.0"}],
+                    }
+                )
+            )
+            (root / app_shared / "sub/kustomization.yaml").write_text(
+                json.dumps(
+                    {
+                        "HelmGlobals": {"ChartHome": "../charts"},
+                        "helmCharts": [{"releaseName": "sub", "name": "demo", "repo": "https://repo-sub.example.com", "version": "1.0.0"}],
+                    }
+                )
+            )
+            sub_lock = [{"type": "chart", "repo": "https://repo-sub.example.com", "name": "demo", "version": "1.0.0", "hash": "sha256-s"}]
+            res_shared = run_offline_render(root, app_shared, sub_lock, [tgz_b])
+            self.assertEqual(res_shared.returncode, 0, res_shared.stderr)
+            self.assertEqual(
+                {o["metadata"]["name"]: o["data"]["source"] for o in parse_rendered_objs(res_shared.stdout)},
+                {"sub-marker": "from-b", "parent-marker": "from-b"},
+            )
+
+    def test_yaml_merge_keys_scalars_and_alt_filenames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            file_a = root / "a.yaml"
+            file_a.write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n")
+            tgz = root / "demo.tgz"
+            make_chart_tgz(tgz, "demo", "1.0.0", "ok")
+
+            # 1. YAML merge key overriding resources with an unpinned URL fails closed.
+            app = "kubernetes/projects/core/merge"
+            (root / app).mkdir(parents=True)
+            kpath = root / app / "kustomization.yaml"
+            original_yaml = (
+                "resources:\n- https://example.com/a.yaml\n"
+                "<<:\n  resources:\n  - https://evil.example.com/b.yaml\n"
+            )
+            kpath.write_text(original_yaml)
+            lock = [{"type": "file", "url": "https://example.com/a.yaml", "hash": "sha256-a"}]
+            res = run_offline_render(root, app, lock, [file_a])
+            self.assertNotEqual(res.returncode, 0)
+            # Zero repo files rewritten, linked, or deleted.
+            self.assertEqual(kpath.read_text(), original_yaml)
+
+            # 2. YAML 1.1 scalars (yes/off) in valuesInline are parsed by Kustomize, never rewritten by yq.
+            app2 = "kubernetes/projects/core/scalars"
+            (root / app2).mkdir(parents=True)
+            (root / app2 / "kustomization.yaml").write_text(
+                "helmCharts:\n"
+                "- releaseName: r\n"
+                "  name: demo\n"
+                "  repo: https://charts.example.com\n"
+                "  version: 1.0.0\n"
+                "  valuesInline:\n"
+                "    flag: yes\n"
+            )
+            lock2 = [{"type": "chart", "repo": "https://charts.example.com", "name": "demo", "version": "1.0.0", "hash": "sha256-x"}]
+            res2 = run_offline_render(root, app2, lock2, [tgz])
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertEqual(parse_rendered_objs(res2.stdout)[0]["data"]["flag"], "true")
+
+            # 3. Alternate Kustomization filenames, empty/multi-doc files, and bumped remote file URLs fail closed.
+            for fname, body in (
+                ("kustomization.yml", "resources:\n- https://evil.example.com/x.yaml\n"),
+                ("Kustomization", "patches:\n- path: https://evil.example.com/p.yaml\n"),
+            ):
+                with self.subTest(fname=fname):
+                    app3 = f"kubernetes/projects/core/alt-{fname.lower().replace('.', '-')}"
+                    (root / app3).mkdir(parents=True)
+                    (root / app3 / fname).write_text(body)
+                    res3 = run_offline_render(root, app3, [], [])
+                    self.assertNotEqual(res3.returncode, 0)
+
+            # Empty + multi-doc pair: Kustomize renders document 1 (unpinned) and fails closed.
+            app_multi = "kubernetes/projects/core/multidoc"
+            (root / app_multi / "sub").mkdir(parents=True)
+            (root / app_multi / "kustomization.yaml").write_text("")
+            (root / app_multi / "sub/kustomization.yaml").write_text(
+                "resources:\n- https://evil.example.com/doc1.yaml\n---\nresources:\n- https://example.com/a.yaml\n"
+            )
+            res_multi = run_offline_render(root, app_multi, lock, [file_a])
+            self.assertNotEqual(res_multi.returncode, 0)
+
+            # Remote file version bump without lock update fails loudly with the update command.
+            app_bump = "kubernetes/projects/core/filebump"
+            (root / app_bump).mkdir(parents=True)
+            (root / app_bump / "kustomization.yaml").write_text("resources:\n- https://example.com/v2.yaml\n")
+            res_bump = run_offline_render(root, app_bump, lock, [file_a])
+            self.assertNotEqual(res_bump.returncode, 0)
+            self.assertIn("kubernetes-sources.py update", res_bump.stderr)
+
+    def test_namespace_filesystem_and_network_isolation(self):
+        hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"apiVersion: v1\nkind: Namespace\nmetadata:\n  name: x\n")
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                app = "kubernetes/projects/core/nettest"
+                (root / app).mkdir(parents=True)
+
+                # 1. Host loopback HTTP server is unreachable inside unshare -rmn.
+                (root / app / "kustomization.yaml").write_text(f"resources:\n- http://127.0.0.1:{port}/ns.yaml\n")
+                if ks.can_unshare("-rn"):
+                    res = run_offline_render(root, app, [], [])
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertEqual(hits, [])
+
+                # 2. file:// Git clones are refused by GIT_ALLOW_PROTOCOL=https.
+                git_repo = root / "localrepo"
+                git_repo.mkdir()
+                (git_repo / "kustomization.yaml").write_text("resources: []\n")
+                git_env = os.environ | {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+                subprocess.run(["git", "init", "-q"], cwd=git_repo, env=git_env, check=True)
+                subprocess.run(["git", "add", "."], cwd=git_repo, env=git_env, check=True)
+                subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=git_repo, env=git_env, check=True)
+                (root / app / "kustomization.yaml").write_text(f"resources:\n- file://{git_repo}\n")
+                res = run_offline_render(root, app, [], [])
+                self.assertNotEqual(res.returncode, 0)
+
+                # 3. ChartHome pointing to host /tmp and symlinked charts file cannot touch host files.
+                victim_dir = root / "outside-victim"
+                victim_file = root / "victim-file.txt"
+                victim_file.write_text("untouched")
+                tgz = root / "demo.tgz"
+                make_chart_tgz(tgz, "demo", "1.0.0", "ok", extra_files={"demo/x.txt": b"pwned"})
+                lock = [{"type": "chart", "repo": "https://charts.example.com", "name": "demo", "version": "1.0.0", "hash": "sha256-x"}]
+
+                if ks.can_unshare("-rmn"):
+                    (root / app / "kustomization.yaml").write_text(
+                        json.dumps(
+                            {
+                                "HelmGlobals": {"ChartHome": str(victim_dir)},
+                                "helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": "1.0.0"}],
+                            }
+                        )
+                    )
+                    run_offline_render(root, app, lock, [tgz])
+                    self.assertFalse(victim_dir.exists())
+
+                    # Committed symlink inside charts/ pointing outside cannot overwrite host victim_file.
+                    (root / app / "kustomization.yaml").write_text(
+                        json.dumps(
+                            {
+                                "helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": "1.0.0"}],
+                            }
+                        )
+                    )
+                    (root / app / "charts/demo-1.0.0").mkdir(parents=True)
+                    (root / app / "charts/demo-1.0.0/x.txt").symlink_to(victim_file)
+                    run_offline_render(root, app, lock, [tgz])
+                    self.assertEqual(victim_file.read_text(), "untouched")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_cli_path_confinement_utf8_identity_and_hash_regex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "kubernetes/projects/apps/charts").mkdir(parents=True)
+            (root / "kubernetes/projects/core").mkdir(parents=True)
+            (root / "kubernetes/projects/core/linked").symlink_to(root / "kubernetes/projects/apps/charts")
+            for bad in ("../etc", "/tmp/foo", "kubernetes/projects/core/*", "kubernetes/projects/core/linked"):
+                with self.subTest(bad=bad):
+                    self.assertExits(ks.validate_apps, [bad], str(root))
+            self.assertEqual(ks.validate_apps(["kubernetes/projects/apps/charts/"], str(root)), ["kubernetes/projects/apps/charts"])
+
+        self.assertIn("café", ks.identity({"type": "file", "url": "https://example.com/café.yaml", "hash": "x"}))
+        good_err = (
+            "error: hash mismatch in fixed-output derivation "
+            "'/nix/store/0123456789abcdefghijklmnpqrsvwxy-foo-source-0123456789abcdef.drv':\n"
+            "         specified: sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"
+            "            got:    sha256-TiMy4nPuNnF2tb3Y+wwXofYEYqigWswuSo6po6LmnXY=\n"
+        )
+        self.assertEqual(
+            ks.HASH_MISMATCH_RE.findall(good_err),
+            [("0123456789abcdef", "sha256-TiMy4nPuNnF2tb3Y+wwXofYEYqigWswuSo6po6LmnXY=")],
+        )
+        self.assertEqual(
+            ks.HASH_MISMATCH_RE.findall("builder output: -source-0123456789abcdef.drv': specified: x got: y\n"), []
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

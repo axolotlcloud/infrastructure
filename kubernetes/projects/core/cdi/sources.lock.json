@@ -1,0 +1,7 @@
+[
+  {
+    "type": "file",
+    "url": "https://github.com/kubevirt/containerized-data-importer/releases/download/v1.66.1/cdi-operator.yaml",
+    "hash": "sha256-x9kr0bLuGjlSpZkAAEN8CNWBCfMcC9SKthiOwnoT4iQ="
+  }
+]

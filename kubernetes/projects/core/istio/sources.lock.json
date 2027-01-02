@@ -1,0 +1,35 @@
+[
+  {
+    "type": "chart",
+    "repo": "https://blob.istio.io/istio-release/charts",
+    "name": "base",
+    "version": "1.32.2",
+    "hash": "sha256-DwODPGvDIZFKefZaJS9VxzuOftiYnXhb7YY/ljShSpA="
+  },
+  {
+    "type": "chart",
+    "repo": "https://blob.istio.io/istio-release/charts",
+    "name": "cni",
+    "version": "1.32.2",
+    "hash": "sha256-nO42alcVDq3dhsSPeDgvVKzkCK62qEa/9THeeqr9KTI="
+  },
+  {
+    "type": "chart",
+    "repo": "https://blob.istio.io/istio-release/charts",
+    "name": "istiod",
+    "version": "1.32.2",
+    "hash": "sha256-qdrEzsxTmkB4O4lt3Kmfkd5CkyFaGOyrKaoJxkOBw8U="
+  },
+  {
+    "type": "chart",
+    "repo": "https://blob.istio.io/istio-release/charts",
+    "name": "ztunnel",
+    "version": "1.32.2",
+    "hash": "sha256-vJQJ/sMHya3aixwzql96ogsdcRorYjlpoRmRWFFgIjk="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/istio/istio/refs/tags/1.32.2/samples/addons/extras/prometheus-operator.yaml",
+    "hash": "sha256-rZkYHqaEIeNpXF7H+O9Ls6dLrbH1pASAzFYERmbwdlM="
+  }
+]

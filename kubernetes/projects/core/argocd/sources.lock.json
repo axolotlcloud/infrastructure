@@ -1,0 +1,12 @@
+[
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/argoproj-labs/argocd-image-updater/v1.5.1/config/install.yaml",
+    "hash": "sha256-laInBJvV4eSWhnUpT9z1HsQul9MJp23C6Bv8JLDpVwg="
+  },
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/ha/install.yaml",
+    "hash": "sha256-05lOvaGAY9yJErnXL/uYDonhJ9XgaWYyJd1pYOxbtuE="
+  }
+]

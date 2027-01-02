@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds each app directory the way Argo CD does and validates the output
-# with kubeconform. Reads directories from the arguments or, without
-# arguments, from stdin. Run from the repository root.
+# Builds each app directory offline through native tool transports
+# (kubernetes-sources.py) and validates the output with kubeconform. Reads
+# directories from the arguments or, without arguments, from stdin. Run from
+# the repository root.
 set -euo pipefail
 
 # Git exports GIT_DIR and GIT_INDEX_FILE to hooks. Without unsetting them,
@@ -83,6 +84,10 @@ fi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 
+if ((${#apps[@]})); then
+  .github/scripts/kubernetes-sources.py prefetch "${apps[@]}"
+fi
+
 checked=0
 failed=()
 for app in "${apps[@]}"; do
@@ -90,8 +95,7 @@ for app in "${apps[@]}"; do
   checked=$((checked + 1))
   echo "$app"
   manifest="$out/manifest.yaml"
-  if ! kustomize build --enable-helm --load-restrictor LoadRestrictionsNone \
-    "$app" >"$manifest"; then
+  if ! .github/scripts/kubernetes-sources.py render . "$app" >"$manifest"; then
     echo "kustomize build failed: $app"
     failed+=("$app")
     continue

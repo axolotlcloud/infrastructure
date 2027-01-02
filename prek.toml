@@ -10,8 +10,7 @@ default_stages = ["pre-commit"]
 # Formatting rewrites files, so it runs before anything reads them.
 format = 0
 check = 10
-# Runs after kubernetes-apps, so it reuses the Helm charts that hook pulled
-# instead of pulling into the same directories at the same time.
+# Runs after kubernetes-apps, which prefetches the sources this hook also uses.
 crds = 20
 
 [[repos]]
@@ -27,6 +26,16 @@ entry = ".github/scripts/check-tools.sh treefmt"
 # Encrypted with git-crypt.
 exclude = '^(talos/secrets\.yaml|network/terraform\.tfvars)$'
 require_serial = true
+
+[[repos.hooks]]
+id = "kubernetes-sources-test"
+name = "Test Kubernetes source locking and offline checks"
+groups = ["kubernetes"]
+priority = "check"
+language = "system"
+entry = ".github/scripts/check-tools.sh .github/scripts/kubernetes-sources-test.py"
+files = '^(\.github/scripts/kubernetes-|nixos/modules/checks\.nix$)'
+pass_filenames = false
 
 [[repos.hooks]]
 id = "kubernetes-apps"

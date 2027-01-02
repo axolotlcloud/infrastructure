@@ -44,13 +44,31 @@ def base_ref():
     sys.exit(f"Can't find the base ref {env or 'origin/main'}. Fetch it or set KUBERNETES_BASE_REF.")
 
 
-def render(app):
+def sources_script():
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), "kubernetes-sources.py"))
+
+
+def lock_bytes(root, app):
+    path = os.path.join(root, app, "sources.lock.json")
+    try:
+        with open(path, "rb") as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
+
+
+def render(root, app, offline=False, lock_root=None, allow_unused=False):
     """Returns an app's objects as kustomize builds them, or None on failure."""
-    build = subprocess.run(
-        ["kustomize", "build", "--enable-helm", "--load-restrictor", "LoadRestrictionsNone", app],
-        capture_output=True,
-        text=True,
-    )
+    if offline:
+        cmd = [sys.executable, sources_script(), "render"]
+        if allow_unused:
+            cmd.append("--allow-unused")
+        if lock_root is not None:
+            cmd.extend(["--lock-root", lock_root])
+        cmd.extend([root, app])
+    else:
+        cmd = ["kustomize", "build", "--enable-helm", "--load-restrictor", "LoadRestrictionsNone", os.path.join(root, app)]
+    build = subprocess.run(cmd, capture_output=True, text=True)
     if build.returncode != 0:
         sys.stderr.write(build.stderr)
         return None
@@ -150,6 +168,8 @@ def main():
     base = base_ref()
     short = base[:12]
     print(f"Base: {short}")
+    if subprocess.run([sys.executable, sources_script(), "prefetch", *apps]).returncode != 0:
+        sys.exit("Can't prefetch Kubernetes sources.")
     tmp = tempfile.mkdtemp()
     try:
         archive = subprocess.Popen(["git", "archive", base, "kubernetes"], stdout=subprocess.PIPE)
@@ -160,7 +180,7 @@ def main():
 
         head_objs, base_crds, base_ids, failed = {}, {}, set(), []
         for app in apps:
-            objs = render(app)
+            objs = render(".", app, offline=True)
             if objs is None:
                 print(f"{app}: kustomize build failed")
                 failed.append(app)
@@ -169,11 +189,12 @@ def main():
             base_app = os.path.join(tmp, app)
             if not os.path.isdir(base_app):
                 continue
-            # Reuse the charts the head build pulled. kustomize keeps them in
-            # versioned directories, so a different version is still pulled.
-            if os.path.isdir(os.path.join(app, "charts")) and not os.path.exists(os.path.join(base_app, "charts")):
-                shutil.copytree(os.path.join(app, "charts"), os.path.join(base_app, "charts"), symlinks=True)
-            base_objs = render(base_app)
+            # Render the base offline too when its sources.lock.json matches HEAD.
+            base_lock, head_lock = lock_bytes(tmp, app), lock_bytes(".", app)
+            if base_lock == head_lock:
+                base_objs = render(tmp, app, offline=True, lock_root=".", allow_unused=True)
+            else:
+                base_objs = render(tmp, app, offline=False)
             if base_objs is None:
                 print(f"{app}: kustomize build failed at {short}")
                 failed.append(app)
