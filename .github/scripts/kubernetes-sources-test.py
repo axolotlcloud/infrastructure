@@ -281,6 +281,12 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     "ref": "0123456789abcdef0123456789abcdef01234567",
                     "hash": "sha256-9KvsbT8hWHyshJ+6LHTwVTBv0sk27HtWOXeKPYYsrMI=",
                 },
+                {
+                    "type": "git",
+                    "url": "https://github.com/axolotlcloud/jita",
+                    "ref": "rel/v1",
+                    "hash": "sha256-9KvsbT8hWHyshJ+6LHTwVTBv0sk27HtWOXeKPYYsrMI=",
+                },
             ]
             (app_dir / "sources.lock.json").write_text(json.dumps(valid))
             drv = nix_eval('./nixos#kubernetes-sources."core/sample"', apply_expr="x: x.drvPath", cwd=root)
@@ -298,6 +304,52 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                 "helm pull --repo 'https://helm.cilium.io/$path*' --version 1.19.12 --destination pulled -- cilium;",
                 chart_cmds[0],
             )
+            # Tag git FOD refuses refs/<tag> as well as refs/heads/<tag> (e.g. refs/rel/v1 beating refs/tags/rel/v1).
+            git_tag_cmds = [v["env"]["buildCommand"] for k, v in drvs.items() if "jita-rel-v1-source-" in k]
+            self.assertEqual(len(git_tag_cmds), 1)
+            self.assertIn('git ls-remote "$url" "refs/$tag" "refs/heads/$tag"', git_tag_cmds[0])
+            with tempfile.TemporaryDirectory() as git_tmp:
+                git_root = Path(git_tmp)
+                ambig_repo = git_root / "ambig.git"
+                git_env = os.environ | {
+                    "GIT_AUTHOR_NAME": "test",
+                    "GIT_AUTHOR_EMAIL": "test@example.com",
+                    "GIT_COMMITTER_NAME": "test",
+                    "GIT_COMMITTER_EMAIL": "test@example.com",
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": "/dev/null",
+                }
+                subprocess.run(["git", "init", "-q", str(git_root / "ambig-src")], env=git_env, check=True)
+                (git_root / "ambig-src/f").write_text("x\n")
+                subprocess.run(["git", "-C", str(git_root / "ambig-src"), "add", "."], env=git_env, check=True)
+                subprocess.run(["git", "-C", str(git_root / "ambig-src"), "commit", "-q", "-m", "init"], env=git_env, check=True)
+                sha = subprocess.run(
+                    ["git", "-C", str(git_root / "ambig-src"), "rev-parse", "HEAD"],
+                    env=git_env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                ).stdout.strip()
+                subprocess.run(["git", "clone", "--bare", "-q", str(git_root / "ambig-src"), str(ambig_repo)], env=git_env, check=True)
+                subprocess.run(["git", "-C", str(ambig_repo), "update-ref", "refs/tags/rel/v1", sha], env=git_env, check=True)
+                subprocess.run(["git", "-C", str(ambig_repo), "update-ref", "refs/rel/v1", sha], env=git_env, check=True)
+                ls_hit = subprocess.run(
+                    ["git", "ls-remote", str(ambig_repo), "refs/rel/v1", "refs/heads/rel/v1"],
+                    env=git_env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertIn("refs/rel/v1", ls_hit.stdout)
+                subprocess.run(["git", "-C", str(ambig_repo), "update-ref", "-d", "refs/rel/v1"], env=git_env, check=True)
+                ls_clean = subprocess.run(
+                    ["git", "ls-remote", str(ambig_repo), "refs/rel/v1", "refs/heads/rel/v1"],
+                    env=git_env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(ls_clean.stdout.strip(), "")
 
             bad_entries = [
                 {"type": "chart", "repo": "https://a.example --plain-http", "name": "c", "version": "1.0.0", "hash": ""},
@@ -590,7 +642,7 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     res = run_offline_render(root, app_gen, [], [])
                     self.assertNotEqual(res.returncode, 0)
 
-            # 5. Cross-app ChartHome pollution (App A targeting ../../core/appb/charts) cannot affect App B.
+            # 5. Cross-app ChartHome (App A targeting ../../core/appb/charts) is rejected loudly and cannot affect App B.
             app_a = "kubernetes/projects/core/appa"
             app_b = "kubernetes/projects/core/appb"
             (root / app_a).mkdir(parents=True)
@@ -612,7 +664,8 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             )
             lock_b = [{"type": "chart", "repo": "https://repo-b.example.com", "name": "demo", "version": "1.0.0", "hash": "sha256-b"}]
             res_a = run_offline_render(root, app_a, stale_lock, [tgz_a])
-            self.assertEqual(res_a.returncode, 0, res_a.stderr)
+            self.assertNotEqual(res_a.returncode, 0)
+            self.assertIn("is outside", res_a.stderr)
             self.assertFalse((root / app_b / "charts").exists())
             res_b = run_offline_render(root, app_b, lock_b, [tgz_b])
             self.assertEqual(res_b.returncode, 0, res_b.stderr)
@@ -870,7 +923,14 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             (root / "talos").mkdir()
             (root / "talos/secrets.yaml").write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: secret\n")
 
-            # 1. Chart committed outside kubernetes/ is seen by render, matching Argo CD.
+            # 1. Plain resource outside kubernetes/ renders, while chartHome outside the app is rejected loudly.
+            (root / "docs").mkdir()
+            (root / "docs/extra.yaml").write_text(
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: extra\ndata:\n  source: from-docs\n"
+            )
+            app_res = "kubernetes/projects/core/extres"
+            (root / app_res).mkdir(parents=True)
+            (root / app_res / "kustomization.yaml").write_text("resources:\n- ../../../../docs/extra.yaml\n")
             make_unpacked_chart(root / "docs/charts/demo-1.0.0", "demo", "1.0.0", "from-docs")
             app_ext = "kubernetes/projects/core/extchart"
             (root / app_ext).mkdir(parents=True)
@@ -904,12 +964,13 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             tmp_bin.symlink_to(tools_bin)
             tmp_env = os.environ | {"PATH": f"{tmp_bin}{os.pathsep}{os.environ['PATH']}"}
 
-            res_ext = run_offline_render(root, app_ext, [], [], cwd=root, env=tmp_env)
-            self.assertEqual(res_ext.returncode, 0, res_ext.stderr)
-            self.assertEqual(parse_rendered_objs(res_ext.stdout)[0]["data"]["source"], "from-docs")
-            res_ext_stale = run_offline_render(root, app_ext, lock, [tgz], cwd=root, env=tmp_env)
-            self.assertNotEqual(res_ext_stale.returncode, 0)
-            self.assertIn("unused entries", res_ext_stale.stderr)
+            res_doc = run_offline_render(root, app_res, [], [], cwd=root, env=tmp_env)
+            self.assertEqual(res_doc.returncode, 0, res_doc.stderr)
+            self.assertEqual(parse_rendered_objs(res_doc.stdout)[0]["data"]["source"], "from-docs")
+            for ext_entries, ext_paths in (([], []), (lock, [tgz])):
+                res_ext = run_offline_render(root, app_ext, ext_entries, ext_paths, cwd=root, env=tmp_env)
+                self.assertNotEqual(res_ext.returncode, 0)
+                self.assertIn("is outside", res_ext.stderr)
 
             res_ign = run_offline_render(root, app_ign, lock, [tgz], cwd=root, env=tmp_env)
             self.assertEqual(res_ign.returncode, 0, res_ign.stderr)
@@ -942,6 +1003,7 @@ class TestOfflineKubernetesSources(unittest.TestCase):
 
                     with mock.patch.object(ks.RecordingBackend, "handle_https", local_handle):
                         recorded = ks.discover_sources_for_app(app_ign, cached_offline=cached)
+                        self.assertExits(ks.discover_sources_for_app, app_ext, cached_offline=cached, match="is outside")
                 self.assertEqual(len(recorded), 1)
                 self.assertEqual(next(iter(recorded.values()))["name"], "demo")
             finally:
@@ -971,16 +1033,78 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     self.assertNotEqual(res.returncode, 0)
                     self.assertIn("configHome isn't supported", res.stderr)
 
-            # 2. A chart that exists only on this host must not stand in for the pinned one.
+            # 2. Any chartHome, symlink, chart name, additionalValuesFiles, or generator pointing outside the app fails loudly.
             (root / app / "link").symlink_to("/usr")
-            for home in ("/usr", "link"):
+            make_unpacked_chart(root / "docs/vendor/demo-1.0.0", "demo", "1.0.0", "DECOY")
+            (root / app / "vendor-link").symlink_to("../../../../docs/vendor")
+            (root / "docs/extra-values.yaml").write_text("flag: true\n")
+            for home in (
+                "/usr",
+                "link",
+                "vendor-link",
+                "../../../../docs/vendor",
+                "../../../../../../tmp/kustomize-helm-evil",
+            ):
                 with self.subTest(chart_home=home):
                     kustomization.write_text(f"helmGlobals:\n  chartHome: {home}\n{chart}")
                     res = run_offline_render(root, app, [entry], [tgz])
                     self.assertNotEqual(res.returncode, 0)
-                    self.assertIn("is outside the repository", res.stderr)
+                    self.assertIn("is outside", res.stderr)
+                    self.assertNotIn("DECOY", res.stdout)
 
-            # 3. Symlinked Python under /tmp and inherited cache/plugin/TLS env vars still work.
+            # ../ paths can't name the render copy, and a decoy outside the app is rejected even alongside a pinned base.
+            for base, globals_ in (
+                ("a", ""),
+                ("b", "helmGlobals:\n  chartHome: ../../../../../../tree/docs/vendor\n"),
+            ):
+                (root / app / base).mkdir()
+                (root / app / base / "kustomization.yaml").write_text(
+                    globals_ + chart.replace("releaseName: demo", f"releaseName: {base}")
+                )
+            kustomization.write_text("resources:\n- a\n- b\n")
+            res = run_offline_render(root, app, [entry], [tgz])
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("is outside", res.stderr)
+            self.assertNotIn("DECOY", res.stdout)
+
+            # Chart name traversal, outside additionalValuesFiles, and HelmChartInflationGenerator configHome/chartHome fail loudly.
+            kustomization.write_text(
+                "helmCharts:\n- name: ../../evil\n  releaseName: demo\n  repo: https://charts.example.com\n  version: 1.0.0\n"
+            )
+            res = run_offline_render(root, app, [entry], [tgz])
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("is outside", res.stderr)
+
+            kustomization.write_text(chart + "  additionalValuesFiles:\n  - ../../../../docs/extra-values.yaml\n")
+            res = run_offline_render(root, app, [entry], [tgz])
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("is outside", res.stderr)
+
+            (root / app / "local-values.yaml").write_text("flag: true\n")
+            kustomization.write_text(chart + "  additionalValuesFiles:\n  - local-values.yaml\n")
+            res = run_offline_render(root, app, [entry], [tgz])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(parse_rendered_objs(res.stdout)[0]["data"]["flag"], "true")
+
+            for gen_field, gen_val, expected in (
+                ("configHome", f"{app}/cfg", "configHome isn't supported"),
+                ("chartHome", "../../../../docs/vendor", "is outside"),
+            ):
+                with self.subTest(gen_field=gen_field):
+                    (root / app / "gen.yaml").write_text(
+                        "apiVersion: builtin\nkind: HelmChartInflationGenerator\nmetadata:\n  name: g\n"
+                        f"{gen_field}: {gen_val}\nname: demo\nrepo: https://charts.example.com\nversion: 1.0.0\nreleaseName: g\n"
+                    )
+                    kustomization.write_text("generators:\n- gen.yaml\n")
+                    res = run_offline_render(root, app, [entry], [tgz])
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn(expected, res.stderr)
+
+            # 3. Symlinked Python under /tmp and inherited cache/plugin/TLS env vars still work (clean_env strips them).
+            self.assertEqual(
+                ks.clean_env({"PATH": "/bin", "HELM_PLUGINS": "/x", "XDG_DATA_HOME": "/y", "SSL_CERT_DIR": "/z"}),
+                {"PATH": "/bin"},
+            )
             kustomization.write_text(chart)
             tmp_py = root / "tmp-python3"
             tmp_py.symlink_to(sys.executable)
@@ -993,32 +1117,36 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m);"
                     f"sys.exit(m.render({str(root)!r}, {app!r}, store_dir={store_tmp!r}))"
                 )
+                # Without clean_env, HELM_PLUGINS fails HELM_WRAPPER and HELM_REPOSITORY_CACHE=/etc/hosts fails helm pull.
                 dirty_env = os.environ | {
                     "HELM_PLUGINS": "/nonexistent/plugins",
-                    "HELM_REPOSITORY_CACHE": "/nonexistent/cache",
-                    "XDG_CACHE_HOME": "/nonexistent/xdg",
+                    "HELM_REPOSITORY_CACHE": "/etc/hosts",
+                    "XDG_CACHE_HOME": "/etc/hosts",
                     "SSL_CERT_DIR": "/nonexistent/certs",
                 }
                 res = subprocess.run([str(tmp_py), "-B", "-c", code], capture_output=True, text=True, env=dirty_env)
             self.assertEqual(res.returncode, 0, res.stderr)
 
-            # 4. HELM_WRAPPER parses --burst-limit, --qps, --content-cache, and rejects unknown global flags.
+            # 4. HELM_WRAPPER parses global/subcommand flags, confines paths to app_dir, and blocks plugins and configHome.
             w_tmp = root / "wtmp"
             w_tree = root / "wtree"
-            k_helm = w_tmp / "kustomize-helm-test"
+            w_app = w_tree / app
+            k_helm = w_tmp / "kustomize-helm-1/helm"
             w_tmp.mkdir()
-            w_tree.mkdir()
-            k_helm.mkdir()
+            w_app.mkdir(parents=True)
+            k_helm.mkdir(parents=True)
+            w_untar = str(w_app / "charts/demo-1.0.0")
+            w_decoy = w_tree / "docs/vendor/demo"
+            w_decoy.mkdir(parents=True)
             wrapper = root / "helm-wrapper"
-            wrapper.write_text(
-                ks.HELM_WRAPPER.format(
-                    python=os.path.realpath(sys.executable),
-                    helm="/bin/true",
-                    allowed=["1.0.0"],
-                    tree=os.path.realpath(str(w_tree)),
-                )
+            ks.write_helm_wrapper(
+                str(wrapper),
+                os.path.realpath(sys.executable),
+                "/bin/true",
+                os.path.realpath(str(w_app)),
+                app,
+                ["1.0.0"],
             )
-            wrapper.chmod(0o755)
             w_env = {
                 "TMPDIR": str(w_tmp),
                 "HELM_CONFIG_HOME": str(k_helm),
@@ -1026,16 +1154,65 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                 "HELM_DATA_HOME": str(k_helm / ".data"),
             }
             for w_args, expected in (
-                (["--burst-limit", "100", "pull", "--version", "^1.0.0", "demo"], "exact version"),
-                (["--qps", "50", "pull", "--version", "^1.0.0", "demo"], "exact version"),
-                (["--content-cache", str(w_tmp), "pull", "--version", "^1.0.0", "demo"], "exact version"),
-                (["--unknown-flag", "1", "pull", "--version", "1.0.0", "demo"], "Unsupported global Helm flag"),
-                (["pull", "--untardir=/usr", "--version", "1.0.0", "demo"], "outside the repository"),
+                (
+                    ["--burst-limit", "100", "pull", "--untar", "--untardir", w_untar, "--repo", "https://charts.example.com", "--version", "^1.0.0", "demo"],
+                    "exact version",
+                ),
+                (
+                    ["--qps", "50", "pull", "--untar", "--untardir", w_untar, "--repo", "https://charts.example.com", "--version", "^1.0.0", "demo"],
+                    "exact version",
+                ),
+                (
+                    ["--content-cache", str(k_helm.parent / "cache"), "pull", "--untar", "--untardir", w_untar, "--repo", "https://charts.example.com", "--version", "^1.0.0", "demo"],
+                    "exact version",
+                ),
+                (["--content-cache", "/usr", "version", "--short"], "is outside"),
+                (["--unknown-flag", "1", "pull", "--untardir", w_untar, "--repo", "https://charts.example.com", "--version", "1.0.0", "demo"], "Unsupported global Helm flag"),
+                (["pull", "--untardir=/usr", "--repo", "https://charts.example.com", "--version", "1.0.0", "demo"], "is outside"),
+                (["pull", "--repo", "https://charts.example.com", "--version", "1.0.0", "demo"], "is outside"),
+                (["pull", "--untardir", w_untar, "--repo", "evil://charts.example.com", "--version", "1.0.0", "demo"], "Unsupported Helm chart repo"),
+                (["pull", "--untardir", w_untar, "--version", "1.0.0", "file:///tmp/demo.tgz"], "Unsupported Helm chart reference"),
+                (["template", "demo", str(w_decoy)], "is outside"),
+                (["template", "demo", "docs/vendor/demo"], "is outside"),
+                (["template", "demo", str(w_app / "charts/demo"), "--post-renderer=/bin/sh"], "Unsupported Helm template flag"),
+                (["plugin", "list"], "Unsupported Helm subcommand"),
             ):
                 with self.subTest(wrapper_args=w_args):
-                    res = subprocess.run([str(wrapper), *w_args], capture_output=True, text=True, env=w_env)
+                    res = subprocess.run([str(wrapper), *w_args], capture_output=True, text=True, env=w_env, cwd=w_tree)
                     self.assertNotEqual(res.returncode, 0)
                     self.assertIn(expected, res.stderr)
+
+            # Only Kustomize's own Helm home is accepted, not one inside a chart unpacked beside it or with plugins.
+            for bad_home in (
+                f"{k_helm}/demo-1.0.0/demo/cfg",
+                f"{w_tmp}/kustomize-helm-evil/helm",
+                "wtmp/kustomize-helm-1/helm",
+            ):
+                with self.subTest(bad_home=bad_home):
+                    env = w_env | {
+                        "HELM_CONFIG_HOME": bad_home,
+                        "HELM_CACHE_HOME": f"{bad_home}/.cache",
+                        "HELM_DATA_HOME": f"{bad_home}/.data",
+                    }
+                    res = subprocess.run([str(wrapper), "version", "--short"], capture_output=True, text=True, env=env, cwd=root)
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn("configHome isn't supported", res.stderr)
+
+            res = subprocess.run(
+                [str(wrapper), "version", "--short"],
+                capture_output=True,
+                text=True,
+                env=w_env | {"HELM_PLUGINS": "/tmp/evil"},
+                cwd=w_tree,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("Unsupported Helm environment variables", res.stderr)
+
+            (k_helm / ".data/plugins").mkdir(parents=True)
+            res = subprocess.run([str(wrapper), "version", "--short"], capture_output=True, text=True, env=w_env, cwd=w_tree)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("plugins aren't supported", res.stderr)
+            (k_helm / ".data/plugins").rmdir()
 
             # 5. Git submodules are refused because Argo CD checks them out while CI doesn't.
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
@@ -1212,6 +1389,8 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             self.assertEqual(st, 200)
             self.assertNotIn("content-encoding", {k.lower() for k in hdrs})
             self.assertIn("https://raw.example.com/raw-1.0.0.tgz", rec._chart_tgz_map)
+            self.assertEqual(rec.handle_https("GET", "raw.example.com", "/index.yaml#frag", {}, b"")[0], 403)
+            self.assertTrue(any("fragment" in err.lower() for err in rec.errors))
 
         # 3. run_git_http_backend splits on the earliest header/body separator (\n\n before \r\n\r\n in body).
         fake_proc = subprocess.CompletedProcess([], 0, stdout=b"Content-Type: text/plain\n\nBIN\r\n\r\nDATA", stderr=b"")

@@ -209,8 +209,8 @@
                   git -C work.git update-ref "refs/pinned/$ref" FETCH_HEAD
                 else
                   tag=''${ref#refs/tags/}
-                  if git ls-remote --heads "$url" "refs/heads/$tag" | grep -q .; then
-                    echo "Ref $ref matches a branch in $url; pin a commit SHA or unambiguous tag" >&2
+                  if git ls-remote "$url" "refs/$tag" "refs/heads/$tag" | grep -q .; then
+                    echo "Ref $ref matches a branch or other ref in $url; pin a commit SHA or unambiguous tag" >&2
                     exit 1
                   fi
                   for attempt in 1 2 3; do

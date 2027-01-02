@@ -78,35 +78,49 @@ OCI_REALM_RE = re.compile(r'realm="([^"]+)"')
 SECRET_FILES = ("talos/secrets.yaml", "network/terraform.tfvars")
 # Short names that Git resolves to something other than a tag.
 NON_TAG_PREFIXES = ("heads/", "pull/", "refs/", "remotes/", "tags/")
-# Host cache, plugin, and TLS directories that must not leak into offline renders.
-STRIP_ENV = (
-    "HELM_CACHE_HOME",
-    "HELM_CONFIG_HOME",
-    "HELM_CONTENT_CACHE",
-    "HELM_DATA_HOME",
-    "HELM_PLUGINS",
-    "HELM_REGISTRY_CONFIG",
-    "HELM_REPOSITORY_CACHE",
-    "HELM_REPOSITORY_CONFIG",
-    "SSL_CERT_DIR",
-    "XDG_CACHE_HOME",
-    "XDG_CONFIG_HOME",
-    "XDG_DATA_HOME",
-)
-# Runs helm for Kustomize, requiring exact pinned versions, in-repo charts, and
-# Kustomize's temporary Helm home (blocking committed Helm plugins).
+# Host cache, plugin, and TLS env vars that must not leak into offline renders.
+STRIP_ENV_PREFIXES = ("HELM_", "XDG_")
+STRIP_ENV_EXACT = ("SSL_CERT_DIR",)
+# Runs helm for Kustomize, rejecting configHome, plugins, unknown commands or
+# flags, unpinned chart versions, and any chart or values path outside the app.
 HELM_WRAPPER = """#!{python} -I
-import os, sys
+import os, re, sys
 
 args = sys.argv[1:]
 tmp = os.path.realpath(os.environ["TMPDIR"])
-for name in ("HELM_CONFIG_HOME", "HELM_CACHE_HOME", "HELM_DATA_HOME"):
-    if not os.path.realpath(os.environ.get(name, "")).startswith(tmp + "/kustomize-helm-"):
-        sys.exit("helmGlobals.configHome isn't supported")
-for arg in args:
-    path = arg.split("=", 1)[1] if arg.startswith("-") and "=" in arg else arg
-    if path.startswith("/") and not (os.path.realpath(path) + "/").startswith(({tree!r} + "/", tmp + "/")):
-        sys.exit(f"Helm path {{arg}} is outside the repository")
+app_dir = {app_dir!r}
+app = {app!r}
+allowed = {allowed!r}
+
+
+def in_dir(path, base):
+    real = os.path.realpath(path)
+    return real != base and os.path.commonpath([base, real]) == base
+
+
+# Kustomize passes configHome on as written, so only its own random directory matches.
+cfg = os.environ.get("HELM_CONFIG_HOME", "")
+if (
+    not re.fullmatch(re.escape(tmp) + r"/kustomize-helm-[0-9]+/helm", cfg)
+    or os.path.realpath(cfg) != cfg
+    or os.environ.get("HELM_CACHE_HOME") != cfg + "/.cache"
+    or os.environ.get("HELM_DATA_HOME") != cfg + "/.data"
+    or os.path.realpath(cfg + "/.cache") != cfg + "/.cache"
+    or os.path.realpath(cfg + "/.data") != cfg + "/.data"
+):
+    sys.exit("helmGlobals.configHome isn't supported")
+extra_helm = sorted(
+    k
+    for k in os.environ
+    if k.startswith("HELM_")
+    and k not in ("HELM_CONFIG_HOME", "HELM_CACHE_HOME", "HELM_DATA_HOME", "HELM_NO_PLUGINS")
+)
+if extra_helm:
+    sys.exit(f"Unsupported Helm environment variables: {{', '.join(extra_helm)}}")
+if os.path.lexists(os.path.join(cfg, ".data", "plugins")):
+    sys.exit("Helm plugins aren't supported")
+kustomize_dir = os.path.dirname(cfg)
+
 i = 0
 bool_flags = ("--debug", "-h", "--help", "--kube-insecure-skip-tls-verify")
 value_flags = (
@@ -115,33 +129,112 @@ value_flags = (
     "--kube-context", "--kube-tls-server-name", "--kube-token", "--kubeconfig",
     "-n", "--namespace", "--qps", "--registry-config", "--repository-cache", "--repository-config",
 )
+path_global_flags = (
+    "--content-cache", "--kube-ca-file", "--kubeconfig",
+    "--registry-config", "--repository-cache", "--repository-config",
+)
 while i < len(args) and args[i].startswith("-"):
     flag = args[i]
-    if flag in value_flags:
+    name, has_eq, val = flag.partition("=")
+    if not has_eq and flag in value_flags:
+        if i + 1 >= len(args):
+            sys.exit(f"Missing value for global Helm flag: {{flag}}")
+        val = args[i + 1]
         i += 2
-    elif flag in bool_flags or ("=" in flag and flag.split("=", 1)[0] in (*bool_flags, *value_flags)):
+    elif flag in bool_flags or (has_eq and name in (*bool_flags, *value_flags)):
         i += 1
     else:
         sys.exit(f"Unsupported global Helm flag: {{flag}}")
-if i < len(args) and args[i] == "pull":
-    version = None
-    j = i + 1
-    while j < len(args) and args[j] != "--":
-        arg = args[j]
-        if arg == "--version":
-            if version is not None or j + 1 >= len(args):
-                sys.exit("Invalid --version flag passed to helm pull")
-            version = args[j + 1]
-            j += 2
-        elif arg.startswith("--version="):
+    if name in path_global_flags and not in_dir(val, kustomize_dir) and not in_dir(val, app_dir):
+        sys.exit(f"Helm path {{val}} is outside {{app}}")
+
+if i >= len(args):
+    sys.exit("Missing Helm subcommand")
+subcmd = args[i]
+rest = args[i + 1 :]
+
+
+def parse_subcmd(argv, sub_bool, sub_val):
+    opts, pos, j = [], [], 0
+    while j < len(argv):
+        arg = argv[j]
+        if arg == "--":
+            pos.extend(argv[j + 1 :])
+            break
+        if arg.startswith("-"):
+            name, has_eq, val = arg.partition("=")
+            if not has_eq and arg in sub_val:
+                if j + 1 >= len(argv):
+                    sys.exit(f"Missing value for Helm {{subcmd}} flag: {{arg}}")
+                opts.append((name, argv[j + 1]))
+                j += 2
+            elif arg in sub_bool or (has_eq and name in sub_bool):
+                opts.append((name, val if has_eq else ""))
+                j += 1
+            elif has_eq and name in sub_val:
+                opts.append((name, val))
+                j += 1
+            else:
+                sys.exit(f"Unsupported Helm {{subcmd}} flag: {{arg}}")
+        else:
+            pos.append(arg)
+            j += 1
+    return opts, pos
+
+
+if subcmd == "version":
+    _, pos = parse_subcmd(rest, ("--short",), ())
+    if pos:
+        sys.exit(f"Unexpected arguments to helm version: {{pos}}")
+elif subcmd == "pull":
+    opts, pos = parse_subcmd(rest, ("--untar", "--devel"), ("--untardir", "--repo", "--version"))
+    version = untardir = repo = None
+    for name, val in opts:
+        if name == "--version":
             if version is not None:
                 sys.exit("Duplicate --version flag passed to helm pull")
-            version = arg.split("=", 1)[1]
-            j += 1
-        else:
-            j += 1
-    if not version or version not in {allowed!r}:
+            version = val
+        elif name == "--untardir":
+            if untardir is not None:
+                sys.exit("Duplicate --untardir flag passed to helm pull")
+            untardir = val
+        elif name == "--repo":
+            if repo is not None:
+                sys.exit("Duplicate --repo flag passed to helm pull")
+            repo = val
+    if not untardir or not in_dir(untardir, app_dir):
+        sys.exit(f"Helm chartHome/untardir {{untardir!r}} is outside {{app}}")
+    if len(pos) != 1:
+        sys.exit(f"Unexpected positional arguments to helm pull: {{pos}}")
+    chart_ref = pos[0]
+    if repo is not None:
+        if not repo.startswith("https://"):
+            sys.exit(f"Unsupported Helm chart repo: {{repo}}")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", chart_ref):
+            sys.exit(f"Invalid Helm chart name: {{chart_ref}}")
+    elif not chart_ref.startswith("oci://") or ".." in chart_ref.split("/"):
+        sys.exit(f"Unsupported Helm chart reference: {{chart_ref}}")
+    if allowed is not None and (not version or version not in allowed):
         sys.exit(f"Helm chart version {{version!r}} isn't an exact version in sources.lock.json")
+elif subcmd == "template":
+    opts, pos = parse_subcmd(
+        rest,
+        ("--include-crds", "--skip-tests", "--no-hooks", "--debug", "--devel"),
+        ("--namespace", "-n", "--name-template", "-f", "--values", "--api-versions", "-a", "--kube-version"),
+    )
+    if len(pos) not in (1, 2):
+        sys.exit(f"Unexpected positional arguments to helm template: {{pos}}")
+    chart_path = pos[-1]
+    if not in_dir(chart_path, app_dir) or not os.path.isdir(os.path.realpath(chart_path)):
+        sys.exit(f"Helm chart path {{chart_path}} is outside {{app}}")
+    for name, val in opts:
+        if name in ("-f", "--values"):
+            real = os.path.realpath(val)
+            if not in_dir(real, app_dir) and os.path.dirname(real) != kustomize_dir:
+                sys.exit(f"Helm values file {{val}} is outside {{app}}")
+else:
+    sys.exit(f"Unsupported Helm subcommand: {{subcmd}}")
+
 os.execv({helm!r}, ["helm", *args])
 """
 SIOCSIFFLAGS = 0x8914
@@ -1317,6 +1410,24 @@ def can_unshare(flags):
     return subprocess.run(["unshare", flags, "true"], capture_output=True).returncode == 0
 
 
+def clean_env(environ):
+    return {k: v for k, v in environ.items() if not k.startswith(STRIP_ENV_PREFIXES) and k not in STRIP_ENV_EXACT}
+
+
+def write_helm_wrapper(path, python_bin, helm_bin, app_dir, app, allowed):
+    with open(path, "w") as file:
+        file.write(
+            HELM_WRAPPER.format(
+                python=python_bin,
+                helm=helm_bin,
+                app_dir=app_dir,
+                app=app,
+                allowed=allowed,
+            )
+        )
+    os.chmod(path, 0o755)
+
+
 def render_worker(args):
     """Executes inside the isolated namespace to run kustomize offline."""
     with os.fdopen(args.cfg_fd, "r") as file:
@@ -1334,11 +1445,11 @@ def render_worker(args):
     ca_key_dir = None
     try:
         isolate_mounts(cfg["hidden"])
-        # Random directory names keep absolute paths into the render copy unpredictable.
+        # Random directory names keep absolute and ../ paths into the render copy unpredictable.
         work = work_tmp = tempfile.mkdtemp(prefix="k8s-render-", dir="/tmp")
         ca_key_dir = tempfile.mkdtemp(prefix="k8s-ca-", dir="/tmp")
         os.chmod(ca_key_dir, 0o700)
-        tree = os.path.join(work, "tree")
+        tree = os.path.join(work, f"tree-{os.urandom(8).hex()}")
         copy_tree(f"/proc/self/fd/{root_fd}", tree, cfg["files"])
         os.close(root_fd)
         root_fd = None
@@ -1361,7 +1472,7 @@ def render_worker(args):
 
         proxy_dir = os.path.join(work, "proxy")
         home_dir = os.path.join(work, "home")
-        sub_tmp = os.path.join(work, "tmp")
+        sub_tmp = os.path.join(work, f"tmp-{os.urandom(8).hex()}")
         for directory in (proxy_dir, home_dir, sub_tmp):
             os.makedirs(directory, exist_ok=True)
 
@@ -1377,18 +1488,16 @@ def render_worker(args):
                 if entry["repo"].startswith("https://"):
                     allowed_versions.add(ver.removeprefix("v"))
         helm_wrapper = os.path.join(proxy_dir, "helm")
-        with open(helm_wrapper, "w") as file:
-            file.write(
-                HELM_WRAPPER.format(
-                    python=python_bin,
-                    helm=helm_bin,
-                    allowed=sorted(allowed_versions),
-                    tree=os.path.realpath(tree),
-                )
-            )
-        os.chmod(helm_wrapper, 0o755)
+        write_helm_wrapper(
+            helm_wrapper,
+            python_bin,
+            helm_bin,
+            os.path.realpath(os.path.join(tree, app)),
+            app,
+            sorted(allowed_versions),
+        )
         with ProxyServer(backend, proxy_dir, ca_key_dir=ca_key_dir) as proxy:
-            env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV} | proxy.env(home_dir, sub_tmp)
+            env = clean_env(os.environ) | proxy.env(home_dir, sub_tmp)
             build = subprocess.run(
                 [
                     "kustomize",
@@ -1525,21 +1634,35 @@ def render(root, app, allow_unused=False, lock_root=None, store_dir=None):
 def discover_sources_for_app(app, cached_offline=None):
     """Runs unmodified kustomize through a recording proxy to discover an app's remote sources."""
     with tempfile.TemporaryDirectory(prefix="k8s-update-") as tmp:
-        tree = os.path.join(tmp, "tree")
+        tree = os.path.join(tmp, f"tree-{os.urandom(8).hex()}")
         copy_tree(".", tree, repo_files("."))
         proxy_dir = os.path.join(tmp, "proxy")
         home_dir = os.path.join(tmp, "home")
-        sub_tmp = os.path.join(tmp, "tmp")
+        sub_tmp = os.path.join(tmp, f"tmp-{os.urandom(8).hex()}")
         for directory in (proxy_dir, home_dir, sub_tmp):
             os.makedirs(directory, exist_ok=True)
+        helm_bin = shutil.which("helm")
+        if not helm_bin:
+            sys.exit("helm not found on PATH")
+        helm_wrapper = os.path.join(proxy_dir, "helm")
+        write_helm_wrapper(
+            helm_wrapper,
+            os.path.realpath(sys.executable),
+            helm_bin,
+            os.path.realpath(os.path.join(tree, app)),
+            app,
+            None,
+        )
         backend = RecordingBackend(cached_offline=cached_offline)
         with ProxyServer(backend, proxy_dir) as proxy:
-            env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV} | proxy.env(home_dir, sub_tmp)
+            env = clean_env(os.environ) | proxy.env(home_dir, sub_tmp)
             build = subprocess.run(
                 [
                     "kustomize",
                     "build",
                     "--enable-helm",
+                    "--helm-command",
+                    helm_wrapper,
                     "--load-restrictor",
                     "LoadRestrictionsNone",
                     os.path.join(tree, app),
