@@ -9,6 +9,7 @@ resources:
 - ./httproute.yaml
 - ./jellyseerr-config.volume.yaml
 - ./namespace.yaml
+- ./postgres.objectstore.yaml
 - ./postgres.podmonitor.yaml
 - ./postgres.scheduledbackup.yaml
 - ./postgres.yaml
