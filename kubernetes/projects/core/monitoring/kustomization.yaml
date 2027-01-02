@@ -10,6 +10,7 @@ resources:
 - ./etcd.yaml
 - ./grafanadatasource.yaml
 - ./prometheusrule.yaml
+- ./apiserver.prometheusrule.yaml
 
 patches:
 - target:

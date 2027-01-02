@@ -1,0 +1,20 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: apiserver-upgrade-alerts
+  namespace: monitoring
+spec:
+  groups:
+  - name: apiserver-upgrade
+    rules:
+    - alert: APIServerHighErrorRate
+      annotations:
+        description: '{{ $value | humanizePercentage }} of Kubernetes API server requests returned a 5xx status over the last 5 minutes.'
+        summary: The Kubernetes API server error rate is high.
+      expr: |-
+        sum(rate(apiserver_request_total{job="apiserver",code=~"5.."}[5m]))
+        /
+        sum(rate(apiserver_request_total{job="apiserver"}[5m])) > 0.05
+      for: 10m
+      labels:
+        severity: critical
