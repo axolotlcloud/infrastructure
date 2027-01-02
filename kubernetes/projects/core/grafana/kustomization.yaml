@@ -11,6 +11,7 @@ resources:
 - ./discord.sealedsecret.yaml
 - ./grafana.yaml
 - ./httproute.yaml
+- ./postgres.objectstore.yaml
 - ./postgres.podmonitor.yaml
 - ./postgres.scheduledbackup.yaml
 - ./postgres.yaml
