@@ -8,6 +8,8 @@ metadata:
     istio.io/rev: "1-32-2"
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
+    # Emit info-level proxy-wasm logs so Coraza AuditLog lines reach stdout.
+    sidecar.istio.io/componentLogLevel: misc:error,wasm:info
 spec:
   gatewayClassName: istio
   infrastructure:
