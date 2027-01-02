@@ -10,7 +10,8 @@ resources:
 - ./internal.gatewayclass.yaml
 - ./namespace.yaml
 - ./networkpolicy.yaml
-# - ./waf.wasmplugin.yaml
+- ./waf.prometheusrule.yaml
+- ./waf.wasmplugin.yaml
 
 helmCharts:
 - name: base
