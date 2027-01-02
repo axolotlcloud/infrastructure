@@ -39,9 +39,19 @@
       # nixos-unstable still packages 2.1.347, which doesn't recognize the
       # claude-opus-5-6 model added in 2.1.354. Override the nixpkgs package
       # manifest to the newer release.
-      claude-code = unstable.claude-code.override {
+      claude-code-wrapped = unstable.claude-code.override {
         manifest = lib.importJSON ./claude-code-manifest.json;
       };
+
+      # Heeler's Chat finds Claude Code by its process name, which the Nix
+      # wrapper's .claude-wrapped hides, so run it through a link named claude.
+      claude-code = pkgs.runCommand "claude-code-${claude-code-wrapped.version}" { } ''
+        mkdir -p $out/bin $out/libexec
+        ln -s ${claude-code-wrapped}/bin/.claude-wrapped $out/libexec/claude
+        substitute ${claude-code-wrapped}/bin/claude $out/bin/claude \
+          --replace-fail ${claude-code-wrapped}/bin/.claude-wrapped $out/libexec/claude
+        chmod +x $out/bin/claude
+      '';
 
       # Copilot CLI's /login stores an OAuth token with the repo, gist, and
       # codespace scopes in plaintext (~/.copilot/config.json, as there's no
