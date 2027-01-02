@@ -41,7 +41,7 @@ patches:
       path: /spec/template/spec/containers/0/resources/limits/cpu
     - op: replace
       path: /spec/template/spec/containers/0/resources/requests/memory
-      value: 192Mi
+      value: 256Mi
     - op: replace
       path: /spec/template/spec/containers/0/resources/limits/memory
-      value: 192Mi
+      value: 256Mi
