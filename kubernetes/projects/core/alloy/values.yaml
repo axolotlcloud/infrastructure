@@ -94,7 +94,7 @@ alloy:
       loki.process "pod_logs" {
         // Drop raw Coraza warning lines that can embed matched secrets or query values.
         stage.match {
-          selector = "{namespace=\"istio-ingress\", container=\"istio-proxy\"} |~ `wasm log[^\"{]*: \\[client \"[^\"]*\"\\] Coraza:`"
+          selector = `{namespace="istio-ingress", container="istio-proxy"} |~ "^[^\"{]*wasm log[^\"{]*: \\[client \"[^\"]*\"\\] Coraza:"`
           action   = "drop"
         }
 
