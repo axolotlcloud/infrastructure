@@ -4,12 +4,15 @@
 Run from the repository root through .github/scripts/check-tools.sh.
 """
 
+import gzip
 import http.server
 import importlib.util
 import io
 import json
 import os
 import shutil
+import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -105,6 +108,9 @@ def make_git_mirror(tmp_path, tag="v1.0.0", commit_ref=False):
         "GIT_AUTHOR_EMAIL": "test@example.com",
         "GIT_COMMITTER_NAME": "test",
         "GIT_COMMITTER_EMAIL": "test@example.com",
+        # Keep commit SHAs identical across mirrors created in the same test.
+        "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+        "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_CONFIG_GLOBAL": "/dev/null",
     }
@@ -224,6 +230,12 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     (root / bad).write_text("[]\n")
                     res = subprocess.run([script, "--files", bad], cwd=root, capture_output=True, text=True)
                     self.assertNotEqual(res.returncode, 0)
+            # Dangling symlink lock file outside app depth must also be rejected.
+            dangling = "kubernetes/projects/dangling/sources.lock.json"
+            (root / dangling).parent.mkdir(parents=True, exist_ok=True)
+            (root / dangling).symlink_to("/nonexistent/target")
+            res = subprocess.run([script, "--files", dangling], cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(res.returncode, 0)
 
     def test_nix_fod_quotes_helm_args_and_validates_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -309,6 +321,15 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             (root / app / "kustomization.yaml").write_text(f"resources:\n- https://github.com/org/repo/deploy?ref={sha}\n")
             res = run_offline_render(root, app, sha_lock, [sha_mirror])
             self.assertEqual(res.returncode, 0, res.stderr)
+            # Internal refs/pinned/<sha> must stay hidden from git-upload-pack.
+            for hidden_url in (
+                f"github.com/org/repo/deploy?ref=pinned/{sha}",
+                f"git::https://github.com/org/repo/deploy?ref=pinned/{sha}",
+            ):
+                with self.subTest(hidden_ref=hidden_url):
+                    (root / app / "kustomization.yaml").write_text(f"resources:\n- {hidden_url}\n")
+                    res = run_offline_render(root, app, sha_lock, [sha_mirror])
+                    self.assertNotEqual(res.returncode, 0, f"Hidden ref unexpectedly succeeded: {hidden_url}")
 
             # Every Git attack class from Reviews 1-3 must fail closed.
             attacks = [
@@ -327,6 +348,10 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                 "https://github.com/org/repo/deploy?ref=v1.0.0;x",
                 # GitHub file-serving routes & HTTP-GET-first protocol confusion
                 "https://github.com/org/repo/raw/main/deploy?ref=v1.0.0",
+                "https://github.com/org/repo/commit/abc.patch?ref=v1.0.0",
+                "https://github.com/org/repo/commits/main.atom?ref=v1.0.0",
+                "https://github.com/org/repo/compare/a...b.diff?ref=v1.0.0",
+                "https://github.com/org/repo/pull/1.diff?ref=v1.0.0",
                 "https://github.com/org/repo/releases/download/v1.0.0/file.yaml?ref=v1.0.0",
                 "https://github.com/org/repo/deploy/file.yaml?ref=v1.0.0",
                 "https://raw.githubusercontent.com/org/repo/deploy?ref=v1.0.0",
@@ -361,22 +386,46 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(parse_rendered_objs(res.stdout)[0]["data"]["source"], "from-http")
 
-            # 2. Version bump & upward-floating SemVer ranges fail closed via canaries.
-            for bad_ver in ("1.0.1", "^1.0.0", "~1.0.0", "1.0.x", ">=1.0.0", "*", ""):
+            # 2. Version bump & all SemVer ranges (including bounded, ||, =, +build) fail closed.
+            for bad_ver in (
+                "1.0.1",
+                "^1.0.0",
+                "~1.0.0",
+                "1.0.x",
+                ">=1.0.0",
+                "*",
+                "",
+                "1.0.0 || 2.0.0",
+                "1.0.0 || 1.0.1",
+                "<=1.0.1",
+                "<1.0.5",
+                ">=1.0.0 <=1.0.1",
+                ">=1.0.0 <1.0.1",
+                "1.0.0 - 1.0.1",
+                ">0.9.9 <=1.0.1",
+                "=1.0.0",
+                "<=1.0.0",
+                "1.0.0+build.1",
+                "vv1.0.0",
+            ):
                 with self.subTest(http_bad_ver=bad_ver):
                     (root / app / "kustomization.yaml").write_text(
                         json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": bad_ver}]})
                     )
                     res = run_offline_render(root, app, lock, [tgz_v])
                     self.assertNotEqual(res.returncode, 0, f"Version {bad_ver!r} unexpectedly succeeded")
+                    if bad_ver == "1.0.1":
+                        self.assertIn("kubernetes-sources.py update", res.stderr)
 
-            # Prerelease range fails closed via release canary.
+            # Prerelease ranges (including bounded and ||) fail closed.
             pre_lock = [{"type": "chart", "repo": "https://charts.example.com", "name": "demo", "version": "1.0.0-rc.1", "hash": "sha256-x"}]
-            (root / app / "kustomization.yaml").write_text(
-                json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": ">=1.0.0-rc.1"}]})
-            )
-            res = run_offline_render(root, app, pre_lock, [tgz_pre])
-            self.assertNotEqual(res.returncode, 0)
+            for bad_pre in (">=1.0.0-rc.1", ">=1.0.0-rc.1 <1.0.0", "1.0.0-rc.1 - 1.0.0-rc.9", "1.0.0-rc.1 || 1.0.0-rc.2", "<=1.0.0-rc.2"):
+                with self.subTest(pre_bad_ver=bad_pre):
+                    (root / app / "kustomization.yaml").write_text(
+                        json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": bad_pre}]})
+                    )
+                    res = run_offline_render(root, app, pre_lock, [tgz_pre])
+                    self.assertNotEqual(res.returncode, 0, f"Prerelease range {bad_pre!r} unexpectedly succeeded")
 
             # 3. OCI chart: exact version succeeds, bump & range fail closed.
             tgz_oci = root / "oci-1.0.0.tgz"
@@ -891,6 +940,163 @@ class TestOfflineKubernetesSources(unittest.TestCase):
         self.assertEqual(
             ks.HASH_MISMATCH_RE.findall("builder output: -source-0123456789abcdef.drv': specified: x got: y\n"), []
         )
+
+    def test_proxy_recorder_cgi_and_chart_archive_edge_cases(self):
+        # 1. ProxyServer rejects malformed CONNECT ports and mismatched Host headers.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            file_a = root / "a.yaml"
+            file_a.write_text("ok: true\n")
+            lock = [{"type": "file", "url": "https://files.example.com/a.yaml", "hash": "sha256-x"}]
+            backend = ks.OfflineBackend(lock, [str(file_a)], str(root / "work"))
+            (root / "proxy").mkdir()
+            ca_key_dir = root / "cakey"
+            ca_key_dir.mkdir(mode=0o700)
+            with ks.ProxyServer(backend, str(root / "proxy"), ca_key_dir=str(ca_key_dir)) as proxy:
+                self.assertFalse((root / "proxy/ca.key").exists())
+                self.assertEqual(os.stat(ca_key_dir / "ca.key").st_mode & 0o777, 0o600)
+
+                with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
+                    sock.sendall(b"CONNECT files.example.com:abc HTTP/1.1\r\nHost: files.example.com:abc\r\n\r\n")
+                    self.assertTrue(sock.recv(4096).startswith(b"HTTP/1.1 400"))
+
+                with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
+                    sock.sendall(b"CONNECT files.example.com:443 HTTP/1.1\r\nHost: files.example.com:443\r\n\r\n")
+                    self.assertTrue(sock.recv(4096).startswith(b"HTTP/1.1 200"))
+                    ctx = ssl.create_default_context(cafile=proxy.ca.ca_cert)
+                    with ctx.wrap_socket(sock, server_hostname="files.example.com") as tls:
+                        tls.sendall(b"GET /a.yaml HTTP/1.1\r\nHost: evil.example.com\r\nConnection: close\r\n\r\n")
+                        self.assertTrue(tls.recv(4096).startswith(b"HTTP/1.1 400"))
+
+        # 2. RecordingBackend forces Accept-Encoding: identity and decompresses forced gzip responses.
+        seen_accept = []
+
+        class FakeResp:
+            def __init__(self, body, headers):
+                self.status = 200
+                self.reason = "OK"
+                self._body = body
+                self._headers = headers
+
+            def read(self):
+                return self._body
+
+            def getheaders(self):
+                return list(self._headers.items())
+
+            def getheader(self, name):
+                for k, v in self._headers.items():
+                    if k.lower() == name.lower():
+                        return v
+                return None
+
+        responses = {
+            "/index.yaml": gzip.compress(b"entries:\n  demo:\n  - version: 1.0.0\n    urls: [demo-1.0.0.tgz]\n"),
+            "/v2/org/demo/manifests/1.0.0": gzip.compress(
+                json.dumps(
+                    {
+                        "config": {"digest": "sha256:aaa"},
+                        "layers": [{"mediaType": "application/vnd.cncf.helm.chart.content.v1.tar+gzip", "digest": "sha256:bbb"}],
+                    }
+                ).encode()
+            ),
+            "/org/repo/info/refs?service=git-upload-pack": gzip.compress(
+                b"001e# service=git-upload-pack\n0000003f0123456789abcdef0123456789abcdef01234567 refs/tags/v1.0.0\n0000"
+            ),
+        }
+
+        class FakeConn:
+            def __init__(self, *args, **kwargs):
+                self._target = None
+
+            def request(self, method, target, body=None, headers=None):
+                seen_accept.append((target, (headers or {}).get("accept-encoding")))
+                self._target = target
+
+            def getresponse(self):
+                return FakeResp(responses[self._target], {"Content-Encoding": "gzip", "Content-Type": "application/octet-stream"})
+
+            def close(self):
+                pass
+
+        rec = ks.RecordingBackend()
+        with mock.patch.object(ks.http.client, "HTTPSConnection", FakeConn):
+            st, _, hdrs, _ = rec.handle_https("GET", "charts.example.com", "/index.yaml", {"accept-encoding": "gzip"}, b"")
+            self.assertEqual(st, 200)
+            self.assertNotIn("content-encoding", {k.lower() for k in hdrs})
+            self.assertIn("https://charts.example.com/demo-1.0.0.tgz", rec._chart_tgz_map)
+
+            st, _, hdrs, _ = rec.handle_https("GET", "ghcr.io", "/v2/org/demo/manifests/1.0.0", {"accept-encoding": "gzip"}, b"")
+            self.assertEqual(st, 200)
+            self.assertTrue(any(s["repo"] == "oci://ghcr.io/org" and s["name"] == "demo" for s in rec.recorded.values()))
+
+            st, _, _, _ = rec.handle_https("GET", "github.com", "/org/repo/info/refs?service=git-upload-pack", {"accept-encoding": "gzip"}, b"")
+            self.assertEqual(st, 200)
+            tags, _ = rec._git_refs["https://github.com/org/repo"]
+            self.assertEqual(tags.get("0123456789abcdef0123456789abcdef01234567"), {"v1.0.0"})
+        self.assertTrue(all(enc == "identity" for _, enc in seen_accept))
+
+        # 3. run_git_http_backend splits on the earliest header/body separator (\n\n before \r\n\r\n in body).
+        fake_proc = subprocess.CompletedProcess([], 0, stdout=b"Content-Type: text/plain\n\nBIN\r\n\r\nDATA", stderr=b"")
+        with mock.patch.object(ks.subprocess, "run", side_effect=[subprocess.CompletedProcess([], 0, stdout="/usr/libexec/git-core\n"), fake_proc]):
+            status, _, hdrs, body = ks.run_git_http_backend("/tmp", "r.git", "GET", "/info/refs", "", {}, b"")
+            self.assertEqual(status, 200)
+            self.assertEqual(hdrs.get("Content-Type"), "text/plain")
+            self.assertEqual(body, b"BIN\r\n\r\nDATA")
+
+        # 4. extract_chart_yaml_json skips symlinks and accepts ./chart/Chart.yaml.
+        with tempfile.TemporaryDirectory() as tmp:
+            tgz = Path(tmp) / "edge.tgz"
+            with tarfile.open(tgz, "w:gz") as tf:
+                link = tarfile.TarInfo("demo/Chart.yaml")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "/etc/hostname"
+                tf.addfile(link)
+                data = b"apiVersion: v2\nname: demo\nversion: 1.0.0\n"
+                reg = tarfile.TarInfo("./demo/Chart.yaml")
+                reg.size = len(data)
+                tf.addfile(reg, io.BytesIO(data))
+            parsed = json.loads(ks.extract_chart_yaml_json(str(tgz)))
+            self.assertEqual(parsed["name"], "demo")
+
+        # 5. prefetch() GC-root digest uses delimiters so boundary shifts cannot collide.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            (root / "nixos/modules").mkdir(parents=True)
+            app = "kubernetes/projects/core/demo"
+            (root / app).mkdir(parents=True)
+            (root / app / "sources.lock.json").write_text('[{"type":"file","url":"https://a.example/x","hash":"sha256-x"}]\n')
+
+            def fake_prefetch_key(flake_text, lock_text):
+                (root / "nixos/flake.nix").write_text(flake_text)
+                (root / "nixos/flake.lock").write_text(lock_text)
+                (root / "nixos/modules/checks.nix").write_text("")
+                seen_links = []
+
+                def fake_run(cmd, *args, **kwargs):
+                    if cmd[:2] == ["git", "rev-parse"]:
+                        return subprocess.CompletedProcess(cmd, 0, stdout=str(root / ".git") + "\n")
+                    if cmd[:2] == ["nix", "build"] and "--out-link" in cmd:
+                        seen_links.append(cmd[cmd.index("--out-link") + 1])
+                        Path(seen_links[-1]).symlink_to(root)
+                        return subprocess.CompletedProcess(cmd, 0, stdout="")
+                    if cmd[:2] == ["nix", "build"]:
+                        return subprocess.CompletedProcess(cmd, 0, stdout=str(root) + "\n")
+                    return subprocess.CompletedProcess(cmd, 0, stdout="")
+
+                saved = os.getcwd()
+                os.chdir(root)
+                try:
+                    with mock.patch.object(ks.subprocess, "run", side_effect=fake_run):
+                        ks.prefetch([app])
+                finally:
+                    os.chdir(saved)
+                return seen_links[0]
+
+            k1 = fake_prefetch_key("ab", "cd")
+            k2 = fake_prefetch_key("a", "bcd")
+            self.assertNotEqual(k1, k2)
 
 
 if __name__ == "__main__":

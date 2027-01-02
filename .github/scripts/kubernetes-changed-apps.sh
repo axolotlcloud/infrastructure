@@ -22,7 +22,7 @@ mapfile -t apps < <(find kubernetes/projects -mindepth 2 -maxdepth 2 -type d | s
 
 # checks.nix rejects lock files anywhere but in an app's own directory.
 for path in "${changed[@]}"; do
-  if [[ -e $path && $path == kubernetes/projects/*sources.lock.json &&
+  if [[ (-e $path || -L $path) && $path == kubernetes/projects/*sources.lock.json &&
     ! $path =~ ^kubernetes/projects/[^/]+/[^/]+/sources\.lock\.json$ ]]; then
     echo "Unexpected lock file path: $path" >&2
     exit 1

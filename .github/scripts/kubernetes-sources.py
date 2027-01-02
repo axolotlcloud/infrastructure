@@ -3,8 +3,9 @@
 
 An app with remote sources has a sources.lock.json pinning each file, Git mirror,
 and Helm chart by hash in nixos/modules/checks.nix. Offline rendering runs
-unmodified kustomize, helm, and git against a local TLS-terminating HTTPS proxy
-that serves only the app's pinned Nix store outputs and refuses everything else.
+kustomize, git, and helm (through an exact-version check on pull) against a local
+TLS-terminating HTTPS proxy that serves only the app's pinned Nix store outputs
+and refuses everything else.
 
   update [--refresh] [APP...]
       Discover each app's remote sources by running kustomize through a
@@ -35,6 +36,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import zlib
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 LOCK = "sources.lock.json"
@@ -44,7 +46,21 @@ UPDATE = ".github/scripts/check-tools.sh .github/scripts/kubernetes-sources.py u
 GIT_HOSTS = frozenset({"github.com"})
 # GitHub serves file contents on these routes, where Kustomize uses HTTP over Git.
 GITHUB_FILE_ROUTES = frozenset(
-    {"archive", "assets", "blob", "files", "raw", "releases", "suites", "tarball", "zipball"}
+    {
+        "archive",
+        "assets",
+        "blob",
+        "commit",
+        "commits",
+        "compare",
+        "files",
+        "pull",
+        "raw",
+        "releases",
+        "suites",
+        "tarball",
+        "zipball",
+    }
 )
 APP_RE = re.compile(r"^kubernetes/projects/([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9][A-Za-z0-9._-]*)$")
 HOST_RE = re.compile(r"^[A-Za-z0-9.-]+$")
@@ -60,6 +76,40 @@ OCI_MANIFEST_RE = re.compile(r"^/v2/(.+)/manifests/([^/]+)$")
 OCI_REALM_RE = re.compile(r'realm="([^"]+)"')
 # Encrypted git-crypt files stay out of render copies.
 SECRET_FILES = ("talos/secrets.yaml", "network/terraform.tfvars")
+# Runs helm for Kustomize, requiring pull --version to match an exact pinned version.
+HELM_WRAPPER = """#!{python} -I
+import os, sys
+
+args = sys.argv[1:]
+i = 0
+value_flags = (
+    "--kube-apiserver", "--kube-as-group", "--kube-as-user", "--kube-ca-file",
+    "--kube-context", "--kube-tls-server-name", "--kube-token", "--kubeconfig",
+    "-n", "--namespace", "--registry-config", "--repository-cache", "--repository-config",
+)
+while i < len(args) and args[i].startswith("-"):
+    i += 2 if args[i] in value_flags else 1
+if i < len(args) and args[i] == "pull":
+    version = None
+    j = i + 1
+    while j < len(args) and args[j] != "--":
+        arg = args[j]
+        if arg == "--version":
+            if version is not None or j + 1 >= len(args):
+                sys.exit("Invalid --version flag passed to helm pull")
+            version = args[j + 1]
+            j += 2
+        elif arg.startswith("--version="):
+            if version is not None:
+                sys.exit("Duplicate --version flag passed to helm pull")
+            version = arg.split("=", 1)[1]
+            j += 1
+        else:
+            j += 1
+    if not version or version not in {allowed!r}:
+        sys.exit(f"Helm chart version {{version!r}} isn't an exact version in sources.lock.json")
+os.execv({helm!r}, ["helm", *args])
+"""
 SIOCSIFFLAGS = 0x8914
 IFF_UP = 0x1
 IFF_RUNNING = 0x8
@@ -289,7 +339,8 @@ def prefetch(apps):
         digest.update(app.encode() + b"\0")
         for path in (*FLAKE_FILES, lock_path(app)):
             with open(path, "rb") as file:
-                digest.update(file.read())
+                data = file.read()
+            digest.update(f"{len(data)}:".encode() + data + b"\0")
         links[app] = os.path.join(roots, f"{app_key(app).replace('/', '-')}-{digest.hexdigest()[:16]}")
     missing = [app for app in locked if not os.path.exists(links[app])]
     if missing:
@@ -468,7 +519,9 @@ def extract_chart_yaml_json(tgz_path):
     """Extracts Chart.yaml from a Helm chart archive and converts it to JSON."""
     with tarfile.open(tgz_path, "r:gz") as tf:
         for member in tf.getmembers():
-            parts = member.name.strip("/").split("/")
+            if not member.isreg():
+                continue
+            parts = [p for p in member.name.strip("/").split("/") if p and p != "."]
             if len(parts) == 2 and parts[1] == "Chart.yaml":
                 raw = tf.extractfile(member).read()
                 out = subprocess.run(
@@ -508,7 +561,9 @@ def run_git_http_backend(git_root, repo_name, method, suffix, query, headers, bo
     proc = subprocess.run([backend], input=body, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     if proc.returncode != 0:
         return 500, "Internal Server Error", {}, proc.stderr
-    sep = b"\r\n\r\n" if b"\r\n\r\n" in proc.stdout else b"\n\n"
+    crlf = proc.stdout.find(b"\r\n\r\n")
+    lf = proc.stdout.find(b"\n\n")
+    sep = b"\r\n\r\n" if crlf != -1 and (lf == -1 or crlf < lf) else b"\n\n"
     head_raw, _, resp_body = proc.stdout.partition(sep)
     status, reason = 200, "OK"
     resp_headers = {}
@@ -672,7 +727,7 @@ class OfflineBackend:
         with open(os.path.join(bare, "config"), "w") as file:
             file.write(
                 "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n"
-                "[uploadpack]\n\tallowReachableSHA1InWant = true\n[http]\n\tuploadpack = true\n"
+                "[uploadpack]\n\tallowAnySHA1InWant = true\n\thideRefs = refs/pinned\n[http]\n\tuploadpack = true\n"
             )
         alternates, shallows = [], set()
         for _, _, store_path in items:
@@ -812,7 +867,7 @@ class OfflineBackend:
             return False
         if parts and parts[0].lower() in GITHUB_FILE_ROUTES:
             return False
-        if subpath.lower().endswith((".yaml", ".yml", ".json")):
+        if subpath.lower().endswith((".atom", ".diff", ".json", ".patch", ".yaml", ".yml")):
             return False
         parsed_q = parse_qs(query, keep_blank_values=True)
         if set(parsed_q) != {"ref"} or len(parsed_q["ref"]) != 1:
@@ -852,8 +907,9 @@ class RecordingBackend:
         req_headers = {
             k: v
             for k, v in headers.items()
-            if k not in ("host", "proxy-connection", "connection", "transfer-encoding", "content-length")
+            if k not in ("host", "proxy-connection", "connection", "transfer-encoding", "content-length", "accept-encoding")
         }
+        req_headers["accept-encoding"] = "identity"
         for _ in range(10):
             conn = http.client.HTTPSConnection(cur_host, 443, context=self._ssl_ctx, timeout=60)
             try:
@@ -874,6 +930,13 @@ class RecordingBackend:
                     cur_target = parsed.path + (f"?{parsed.query}" if parsed.query else "")
                     req_headers.pop("authorization", None)
                     continue
+                encoding = next((v for k, v in resp_headers.items() if k.lower() == "content-encoding"), "").lower().strip()
+                if data and encoding in ("gzip", "x-gzip"):
+                    data = gzip.decompress(data)
+                    resp_headers = {k: v for k, v in resp_headers.items() if k.lower() != "content-encoding"}
+                elif data and encoding == "deflate":
+                    data = zlib.decompress(data)
+                    resp_headers = {k: v for k, v in resp_headers.items() if k.lower() != "content-encoding"}
                 return resp.status, resp.reason, resp_headers, data
             finally:
                 conn.close()
@@ -1010,7 +1073,7 @@ class RecordingBackend:
     def _record_oci_manifest(self, host, repo_path, tag, data):
         try:
             doc = json.loads(data)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             return
         layers = doc.get("layers") or []
         if not any(layer.get("mediaType") == "application/vnd.cncf.helm.chart.content.v1.tar+gzip" for layer in layers):
@@ -1095,9 +1158,15 @@ class ProxyServer:
                         self.wfile, 403, "Forbidden", {"Connection": "close"}, b"HTTPS CONNECT required\n"
                     )
                     return
-                host, _, port_str = target.rpartition(":")
-                port = int(port_str) if host and port_str.isdigit() else 443
-                host = host or target
+                host, sep, port_str = target.rpartition(":")
+                if not sep or not host or not port_str.isdigit():
+                    if hasattr(outer.backend, "record_violation"):
+                        outer.backend.record_violation(f"Malformed CONNECT target: {target}")
+                    write_http_response(
+                        self.wfile, 400, "Bad Request", {"Connection": "close"}, b"Malformed CONNECT target\n"
+                    )
+                    return
+                port = int(port_str)
                 if not outer.backend.allow_connect(host, port):
                     write_http_response(self.wfile, 403, "Forbidden", {"Connection": "close"}, b"Host not pinned\n")
                     return
@@ -1116,6 +1185,14 @@ class ProxyServer:
                         if inner is None:
                             break
                         imethod, itarget, _, iheaders, ibody = inner
+                        hdr_host = iheaders.get("host", "").lower().removesuffix(":443")
+                        if hdr_host != host.lower():
+                            if hasattr(outer.backend, "record_violation"):
+                                outer.backend.record_violation(f"Host header mismatch: {iheaders.get('host', '')!r} != {host!r}")
+                            write_http_response(
+                                tls_w, 400, "Bad Request", {"Connection": "close"}, b"Host header mismatch\n"
+                            )
+                            break
                         status, reason, rheaders, rbody = outer.backend.handle_https(
                             imethod, host, itarget, iheaders, ibody
                         )
@@ -1233,6 +1310,20 @@ def render_worker(args):
             os.makedirs(directory, exist_ok=True)
 
         backend = OfflineBackend(entries, store_paths, proxy_dir)
+        helm_bin = shutil.which("helm")
+        if not helm_bin:
+            sys.exit("helm not found on PATH")
+        allowed_versions = set()
+        for entry in entries:
+            if entry["type"] == "chart":
+                ver = entry["version"]
+                allowed_versions.add(ver)
+                if entry["repo"].startswith("https://"):
+                    allowed_versions.add(ver.removeprefix("v"))
+        helm_wrapper = os.path.join(proxy_dir, "helm")
+        with open(helm_wrapper, "w") as file:
+            file.write(HELM_WRAPPER.format(python=sys.executable, helm=helm_bin, allowed=sorted(allowed_versions)))
+        os.chmod(helm_wrapper, 0o755)
         with ProxyServer(backend, proxy_dir, ca_key_dir=ca_key_dir) as proxy:
             env = os.environ | proxy.env(home_dir, sub_tmp)
             build = subprocess.run(
@@ -1240,6 +1331,8 @@ def render_worker(args):
                     "kustomize",
                     "build",
                     "--enable-helm",
+                    "--helm-command",
+                    helm_wrapper,
                     "--load-restrictor",
                     "LoadRestrictionsNone",
                     os.path.join(tree, app),
@@ -1257,6 +1350,7 @@ def render_worker(args):
             return 1
         if build.returncode != 0:
             sys.stderr.buffer.write(build.stderr)
+            print(f"If a remote source changed, run `{UPDATE} {app}` and commit the result.", file=sys.stderr)
             return build.returncode
         if not allow_unused:
             unused = [entries[i] for i in range(len(entries)) if i not in backend.used]
