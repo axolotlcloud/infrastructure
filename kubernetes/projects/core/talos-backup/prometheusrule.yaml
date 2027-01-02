@@ -1,0 +1,27 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: talos-backup
+  namespace: talos-backup
+  labels:
+    prometheus: k8s
+    role: alert-rules
+spec:
+  groups:
+  - name: talos-backup
+    rules:
+    # A CronJob that never succeeded has no last-successful time, so fall back
+    # to its creation time. TalosBackupCronJobMissing in monitoring/ covers a
+    # missing CronJob.
+    - alert: TalosBackupStale
+      annotations:
+        description: The talos-backup CronJob hasn't uploaded an etcd snapshot in 14 hours.
+        summary: No recent etcd snapshot upload.
+      expr: |-
+        time() - (
+          kube_cronjob_status_last_successful_time{namespace="talos-backup", cronjob="talos-backup"}
+          or kube_cronjob_created{namespace="talos-backup", cronjob="talos-backup"}
+        ) > 14 * 3600
+      for: 15m
+      labels:
+        severity: warning

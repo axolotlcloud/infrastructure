@@ -1,0 +1,28 @@
+# The bucket owner. Only maintainers use its keys (talos/verify-talos-backup.sh);
+# no pod mounts its Secret or the OBC's.
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStoreUser
+metadata:
+  name: axolotl-talos-backups
+  namespace: talos-backup
+spec:
+  store: axolotl-private-object-store
+  clusterNamespace: rook-ceph
+  displayName: Axolotl Cloud - Talos etcd Backups
+  quotas:
+    maxBuckets: 1
+---
+# The CronJob's user. The bucket policy lets it upload under axolotl/ and abort
+# its uploads, nothing else. RGW reads maxBuckets 0 as unlimited; -1 forbids
+# creating buckets.
+apiVersion: ceph.rook.io/v1
+kind: CephObjectStoreUser
+metadata:
+  name: axolotl-talos-backups-writer
+  namespace: talos-backup
+spec:
+  store: axolotl-private-object-store
+  clusterNamespace: rook-ceph
+  displayName: Axolotl Cloud - Talos etcd Backups (writer)
+  quotas:
+    maxBuckets: -1

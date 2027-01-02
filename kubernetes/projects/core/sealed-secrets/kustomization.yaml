@@ -3,3 +3,15 @@ kind: Kustomization
 
 resources:
 - https://github.com/bitnami-labs/sealed-secrets/releases/download/v0.41.2/controller.yaml
+- ./prometheusrule.yaml
+
+patches:
+# No automatic key renewal, so the offline key export stays complete.
+- target:
+    kind: Deployment
+    name: sealed-secrets-controller
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/args
+      value:
+      - --key-renew-period=0
