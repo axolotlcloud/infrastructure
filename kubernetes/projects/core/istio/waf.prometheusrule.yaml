@@ -1,0 +1,35 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: axolotl-waf-alerts
+  namespace: istio-ingress
+  labels:
+    prometheus: k8s
+    role: alert-rules
+spec:
+  groups:
+  - name: istio-waf
+    rules:
+    - alert: IstioPublicGatewayWAFNotLoaded
+      annotations:
+        description: Public gateway pod {{ $labels.pod }} has no cached Wasm module, so the WAF plugin is not loaded and fail-open is bypassing inspection.
+        summary: Public gateway WAF Wasm plugin is not loaded.
+      expr: istio_agent_wasm_cache_entries{namespace="istio-ingress", pod=~"axolotl-istio-.*"} == 0
+      for: 5m
+      labels:
+        severity: warning
+    - alert: IstioPublicGatewayWAFNotInspecting
+      annotations:
+        description: Public gateway pod {{ $labels.pod }} is serving HTTP requests while Coraza processed zero transactions over 15 minutes (possible Wasm configure or runtime crash under fail-open).
+        summary: Public gateway WAF is not inspecting traffic.
+      expr: |-
+        (
+          sum by (pod) (increase(istio_requests_total{namespace="istio-ingress", pod=~"axolotl-istio-.*", reporter="source"}[15m])) >= 5
+        )
+        unless on (pod)
+        (
+          sum by (pod) (increase(waf_filter_tx_total{namespace="istio-ingress", pod=~"axolotl-istio-.*"}[15m])) > 0
+        )
+      for: 5m
+      labels:
+        severity: warning

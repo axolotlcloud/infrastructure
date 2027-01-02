@@ -7,55 +7,153 @@ spec:
   selector:
     matchLabels:
       gateway.networking.k8s.io/gateway-name: axolotl
-  url: oci://ghcr.io/corazawaf/coraza-proxy-wasm:0.6.0
+  url: oci://ghcr.io/corazawaf/coraza-proxy-wasm:0.6.0@sha256:65d6009b9da2e8965e592a08b74a86725435fc01aa39c756dce0bd5ea64b3f4e
+  sha256: 65d6009b9da2e8965e592a08b74a86725435fc01aa39c756dce0bd5ea64b3f4e
   imagePullPolicy: IfNotPresent
   phase: AUTHN
+  failStrategy: FAIL_OPEN
   pluginConfig:
     default_directives: default
     directives_map:
       default:
       - Include @recommended-conf
-      - SecRuleEngine On
-      - SecAuditEngine On
+      - SecRuleEngine DetectionOnly
+      # Coraza applies Reject (413) even in DetectionOnly.
+      - SecRequestBodyLimitAction ProcessPartial
+      - SecDebugLogLevel 0
+      - SecAuditEngine RelevantOnly
+      - SecAuditLogRelevantStatus "^[0-9]{3}$"
+      - SecAuditLogParts AKHZ
+      - SecAuditLogFormat JSON
       - Include @crs-setup-conf
-      # Add PUT, PATCH, DELETE to allowed methods globally
+      # Allow PUT, PATCH, and DELETE globally for REST APIs.
       - SecAction "id:900200,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE'"
-      # False positive: Cloudflare mTLS certificate in XFCC header contains newlines (all domains)
-      - SecRule REQUEST_HEADERS:x-forwarded-client-cert "@rx ." "id:1000001,phase:1,pass,nolog,ctl:ruleRemoveById=921140"
-      # False positive (Grafana): response body replaced
-      - SecRule REQUEST_HEADERS:Host "@streq grafana.axolotl.cloud" "id:1000010,phase:1,pass,nolog,ctl:responseBodyAccess=Off"
-      # False positive (Grafana): LogQL/PromQL falsely flagged as PHP injection and RCE
-      - SecRule REQUEST_HEADERS:Host "@streq grafana.axolotl.cloud" "id:1000009,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@rx ^/api/(ds/query|query-history|dashboards)" "ctl:ruleRemoveById=933160,ctl:ruleRemoveById=933120,ctl:ruleRemoveById=932235,ctl:ruleRemoveById=932130,ctl:ruleRemoveById=932380,ctl:ruleRemoveById=933135,ctl:ruleRemoveById=942100"
-      # False positive (Hubble): gRPC endpoints use binary protobuf (application/octet-stream)
-      - SecRule REQUEST_HEADERS:Host "@streq hubble.axolotl.cloud" "id:1000003,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@rx ^/api/(control-stream|service-map-stream)$" "setvar:'tx.allowed_request_content_type=|application/octet-stream|',ctl:ruleRemoveById=920270,ctl:ruleRemoveById=921150"
-      # False positive (Jellyseerr): profileId parameter falsely flagged as LFI (.profile)
-      - SecRule REQUEST_HEADERS:Host "@streq request.axolotl.cloud" "id:1000008,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@beginsWith /api/v1/request" "ctl:ruleRemoveById=930120"
-      # False positive (OpenCloud): WebDAV PROPFIND method not in default allowed list
-      - SecRule REQUEST_HEADERS:Host "@rx ^office(\.lan)?\.axolotl\.cloud$" "id:1000004,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@beginsWith /remote.php/" "ctl:ruleRemoveById=911100"
-      # False positive (OpenCloud): `$` parameters falsely flagged as MongoDB injection
-      - SecRule REQUEST_HEADERS:Host "@rx ^office(\.lan)?\.axolotl\.cloud$" "id:1000005,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@beginsWith /graph/" "ctl:ruleRemoveById=942290"
-      # False positive (OpenCloud): resumable uploads use application/offset+octet-stream
-      - SecRule REQUEST_HEADERS:Host "@rx ^office(\.lan)?\.axolotl\.cloud$" "id:1000013,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@rx ^(/remote\.php/dav/|/data)" "setvar:'tx.allowed_request_content_type=|application/x-www-form-urlencoded| |multipart/form-data| |text/xml| |application/xml| |application/soap+xml| |application/json| |application/offset+octet-stream|'"
-      # False positive (Radarr/Sonarr): SignalR uses text/plain content type
-      - SecRule REQUEST_HEADERS:Host "@rx ^(radarr|sonarr)\.axolotl\.cloud$" "id:1000006,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@beginsWith /signalr/" "setvar:'tx.allowed_request_content_type=|application/x-www-form-urlencoded| |multipart/form-data| |text/xml| |application/xml| |application/soap+xml| |application/json| |text/plain|'"
-      # False positive (Radarr/Sonarr): square brackets in media filenames falsely flagged as shell expressions
-      - SecRule REQUEST_HEADERS:Host "@rx ^(radarr|sonarr)\.axolotl\.cloud$" "id:1000007,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@beginsWith /api/v3/filesystem" "ctl:ruleRemoveById=932130"
-      # False positive (S3): content-encoding header and content types like audio/mpeg are legitimate for S3 operations
-      - SecRule REQUEST_HEADERS:Host "@streq s3.axolotl.cloud" "id:1000014,phase:1,pass,nolog,ctl:ruleRemoveById=920450,ctl:ruleRemoveById=920420,ctl:requestBodyAccess=Off"
-      # Allow large file uploads for Immich (photos)
-      - SecRule REQUEST_HEADERS:Host "@streq photos.axolotl.cloud" "id:1000011,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@beginsWith /api/assets" "ctl:requestBodyAccess=Off"
-      # Allow large file uploads for OpenCloud WebDAV (office)
-      - SecRule REQUEST_HEADERS:Host "@rx ^office(\.lan)?\.axolotl\.cloud$" "id:1000012,phase:1,pass,nolog,chain"
-      - SecRule REQUEST_URI "@rx ^(/remote\.php/dav/|/data)" "ctl:requestBodyAccess=Off"
+      # Cloudflare mTLS XFCC header contains newlines; exempt only that header from 921140.
+      - SecRule REQUEST_HEADERS:x-forwarded-client-cert "@rx (?s)." "id:1000001,phase:1,pass,nolog,ctl:ruleRemoveTargetById=921140;REQUEST_HEADERS:x-forwarded-client-cert"
+      # Hubble: stream endpoints send binary protobuf over application/octet-stream.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^hubble\.axolotl\.cloud(?::443)?$" "id:1000003,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/api/(?:control-stream|service-map-stream)$" "setvar:'tx.allowed_request_content_type=|application/octet-stream|',ctl:requestBodyAccess=Off"
+      # OpenCloud: allow WebDAV methods on all DAV roots.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office\.axolotl\.cloud(?::443)?$" "id:1000004,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:remote\.php/)?(?:web)?dav(?:/|$)" "ctl:ruleRemoveById=911100"
+      # OpenCloud: Graph OData $orderby parameter name matches MongoDB rule 942290 ($or).
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office\.axolotl\.cloud(?::443)?$" "id:1000005,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@beginsWith /graph/" "ctl:ruleRemoveTargetById=942290;ARGS_NAMES:$orderby"
+      # Jellyseerr: JSON keys profileId and profileName trigger LFI rule 930120 (.profile).
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^request\.axolotl\.cloud(?::443)?$" "id:1000008,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^/api/v1/(?:(?:request|overrideRule)(?:/|$)|settings/notifications/lunasea(?:/|$))" "ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profileId,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profileName,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.options.profileName"
+      # Immich: asset uploads and bulk asset-ID endpoints exceed the 128 KiB body limit.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^photos\.axolotl\.cloud(?::443)?$" "id:1000011,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:POST|PUT|DELETE)$" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/api/assets(?:/(?:exist|bulk-upload-check|jobs|metadata)|/[0-9a-fA-F-]{36}/original)?$" "ctl:requestBodyAccess=Off"
+      # OpenCloud: DAV and TUS uploads use arbitrary MIME types and exceed 128 KiB.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office\.axolotl\.cloud(?::443)?$" "id:1000012,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:PUT|POST|PATCH)$" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:(?:remote\.php/)?(?:web)?dav|data)(?:/|$)" "ctl:ruleRemoveById=920420,ctl:requestBodyAccess=Off"
+      # OpenCloud: synced user filenames on DAV paths trigger extension and filename rules.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office\.axolotl\.cloud(?::443)?$" "id:1000013,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:remote\.php/)?(?:web)?dav(?:/|$)" "ctl:ruleRemoveById=920440,ctl:ruleRemoveTargetById=930130;REQUEST_FILENAME,ctl:ruleRemoveTargetById=932130;REQUEST_FILENAME,ctl:ruleRemoveTargetById=933135;REQUEST_FILENAME,ctl:ruleRemoveTargetById=933150;REQUEST_FILENAME,ctl:ruleRemoveTargetById=933160;REQUEST_FILENAME,ctl:ruleRemoveTargetById=933210;REQUEST_FILENAME,ctl:ruleRemoveTargetById=934100;REQUEST_FILENAME,ctl:ruleRemoveTargetById=934110;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941130;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941140;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941160;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941170;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941180;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941190;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941200;REQUEST_FILENAME,ctl:ruleRemoveTargetById=941210;REQUEST_FILENAME,ctl:ruleRemoveTargetById=942160;REQUEST_FILENAME"
+      # S3: allow Content-Encoding header for object metadata and aws-chunked uploads.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^s3\.axolotl\.cloud(?::443)?$" "id:1000014,phase:1,pass,nolog,ctl:ruleRemoveTargetById=920450;REQUEST_HEADERS_NAMES:Content-Encoding"
+      # S3: object PUT and POST accept arbitrary MIME types and large binary bodies.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^s3\.axolotl\.cloud(?::443)?$" "id:1000015,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:PUT|POST)$" "ctl:ruleRemoveById=920420,ctl:requestBodyAccess=Off"
+      # S3: presigned response-content-disposition filenames on GET/HEAD trigger RCE and SQLi text rules.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^s3\.axolotl\.cloud(?::443)?$" "id:1000016,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:GET|HEAD)$" "chain"
+      - SecRule REQUEST_URI "@contains response-content-disposition=" "ctl:ruleRemoveTargetById=932230;ARGS:response-content-disposition,ctl:ruleRemoveTargetById=932235;ARGS:response-content-disposition,ctl:ruleRemoveTargetById=932250;ARGS:response-content-disposition,ctl:ruleRemoveTargetById=932370;ARGS:response-content-disposition,ctl:ruleRemoveTargetById=942100;ARGS:response-content-disposition,ctl:ruleRemoveTargetById=942350;ARGS:response-content-disposition,ctl:ruleRemoveTargetById=942540;ARGS:response-content-disposition"
+      # Yonder: free-text notes and Markdown on server functions and Shortcut APIs.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^yonder\.sh(?::443)?$" "id:1000017,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:_serverFn/|api/shortcut/)" "ctl:ruleRemoveById=932230,ctl:ruleRemoveById=932235,ctl:ruleRemoveById=932250,ctl:ruleRemoveById=932370,ctl:ruleRemoveById=942100,ctl:ruleRemoveById=942350"
+      # Yonder: shared free-text query parameters on GET /share.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^yonder\.sh(?::443)?$" "id:1000018,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq GET" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/share/?$" "ctl:ruleRemoveTargetById=932230;ARGS:url,ctl:ruleRemoveTargetById=932235;ARGS:url,ctl:ruleRemoveTargetById=932250;ARGS:url,ctl:ruleRemoveTargetById=932370;ARGS:url,ctl:ruleRemoveTargetById=942100;ARGS:url,ctl:ruleRemoveTargetById=942350;ARGS:url,ctl:ruleRemoveTargetById=932230;ARGS:text,ctl:ruleRemoveTargetById=932235;ARGS:text,ctl:ruleRemoveTargetById=932250;ARGS:text,ctl:ruleRemoveTargetById=932370;ARGS:text,ctl:ruleRemoveTargetById=942100;ARGS:text,ctl:ruleRemoveTargetById=942350;ARGS:text,ctl:ruleRemoveTargetById=932230;ARGS:title,ctl:ruleRemoveTargetById=932235;ARGS:title,ctl:ruleRemoveTargetById=932250;ARGS:title,ctl:ruleRemoveTargetById=932370;ARGS:title,ctl:ruleRemoveTargetById=942100;ARGS:title,ctl:ruleRemoveTargetById=942350;ARGS:title"
+      # Yonder: nested share redirect text in next query parameter on GET login and welcome.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^yonder\.sh(?::443)?$" "id:1000019,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq GET" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:login|welcome)/?$" "ctl:ruleRemoveTargetById=932230;ARGS:next,ctl:ruleRemoveTargetById=932235;ARGS:next,ctl:ruleRemoveTargetById=932250;ARGS:next,ctl:ruleRemoveTargetById=932370;ARGS:next,ctl:ruleRemoveTargetById=942100;ARGS:next,ctl:ruleRemoveTargetById=942350;ARGS:next"
+      # Yonder: PWA Share Target POST bodies can exceed 128 KiB before the fallback redirect.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^yonder\.sh(?::443)?$" "id:1000020,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/share/?$" "ctl:requestBodyAccess=Off"
+      # Immich: profile-image uploads can exceed the 128 KiB body limit.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^photos\.axolotl\.cloud(?::443)?$" "id:1000021,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@streq /api/users/profile-image" "ctl:requestBodyAccess=Off"
+      # Immich: database-backup uploads are large multipart SQL archives.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^photos\.axolotl\.cloud(?::443)?$" "id:1000022,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@streq /api/admin/database-backups/upload" "ctl:requestBodyAccess=Off"
+      # Immich: bulk asset-ID JSON bodies can exceed 128 KiB on large libraries.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^photos\.axolotl\.cloud(?::443)?$" "id:1000023,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:POST|PUT|DELETE)$" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/api/(?:albums(?:/assets|/[0-9a-fA-F-]{36}/assets)?|tags(?:/assets|/[0-9a-fA-F-]{36}/assets)|shared-links(?:/[0-9a-fA-F-]{36}/assets)?|memories/[0-9a-fA-F-]{36}/assets|download/(?:info|archive)|trash/restore/assets|duplicates(?:/resolve)?|stacks)$" "ctl:requestBodyAccess=Off"
+      # Immich: default 4 GiB download.archiveSize triggers CRS 942220.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^photos\.axolotl\.cloud(?::443)?$" "id:1000024,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq PUT" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/api/(?:users/me|admin/users/[0-9a-fA-F-]{36})/preferences$" "ctl:ruleRemoveTargetById=942220;ARGS:json.download.archiveSize"
+      # OpenCloud: allow RFC 4918 WebDAV If and Lock-Token headers on DAV roots.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office\.axolotl\.cloud(?::443)?$" "id:1000025,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:remote\.php/)?(?:web)?dav(?:/|$)" "ctl:ruleRemoveTargetById=920450;REQUEST_HEADERS_NAMES:If,ctl:ruleRemoveTargetById=920450;REQUEST_HEADERS_NAMES:Lock-Token"
+      # OpenCloud: user file downloads on DAV and /data can contain arbitrary text or code.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office\.axolotl\.cloud(?::443)?$" "id:1000026,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq GET" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:(?:remote\.php/)?(?:web)?dav|data)(?:/|$)" "ctl:responseBodyAccess=Off"
+      # OpenCloud: Graph profile-photo upload uses image/* and can exceed 128 KiB.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office\.axolotl\.cloud(?::443)?$" "id:1000027,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:PUT|PATCH)$" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/graph/v1\.0/me/photo/\$value$" "ctl:ruleRemoveById=920420,ctl:requestBodyAccess=Off"
+      # OpenCloud WOPI: document saves use application/octet-stream and can exceed 128 KiB.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office-wopiserver\.axolotl\.cloud(?::443)?$" "id:1000028,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@beginsWith /wopi/files/" "setvar:'tx.allowed_request_content_type=|application/x-www-form-urlencoded| |multipart/form-data| |text/xml| |application/xml| |application/soap+xml| |application/json| |application/octet-stream|',ctl:requestBodyAccess=Off"
+      # OpenCloud WOPI: raw document and template downloads can contain arbitrary text.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^office-wopiserver\.axolotl\.cloud(?::443)?$" "id:1000029,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq GET" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/wopi/(?:files/[^/]+/contents|templates/.+)$" "ctl:responseBodyAccess=Off"
+      # Jellyfin: image uploads use image/* content types and base64 bodies over 128 KiB.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^watch\.axolotl\.cloud(?::443)?$" "id:1000030,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@rx (?i)^/(?:items/[^/]+/images/[^/]+(?:/[^/]+)?|users/[^/]+/images/[^/]+(?:/[^/]+)?|userimage|branding/splashscreen)/?$" "ctl:ruleRemoveById=920420,ctl:requestBodyAccess=Off"
+      # Jellyfin: base64 subtitle JSON uploads can exceed 128 KiB.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^watch\.axolotl\.cloud(?::443)?$" "id:1000031,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@rx (?i)^/videos/[^/]+/subtitles/?$" "ctl:requestBodyAccess=Off"
+      # Jellyfin: lyrics uploads use raw text/plain request bodies.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^watch\.axolotl\.cloud(?::443)?$" "id:1000032,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@rx (?i)^/audio/[^/]+/lyrics/?$" "setvar:'tx.allowed_request_content_type=|application/x-www-form-urlencoded| |multipart/form-data| |text/xml| |application/xml| |application/soap+xml| |application/json| |text/plain|',ctl:requestBodyAccess=Off"
+      # Jellyfin: client log uploads use text/plain up to 1 MB.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^watch\.axolotl\.cloud(?::443)?$" "id:1000033,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@rx (?i)^/clientlog/document/?$" "setvar:'tx.allowed_request_content_type=|application/x-www-form-urlencoded| |multipart/form-data| |text/xml| |application/xml| |application/soap+xml| |application/json| |text/plain|',ctl:requestBodyAccess=Off"
+      # Jellyfin: server log viewer returns text/plain logs that can trigger 951250.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^watch\.axolotl\.cloud(?::443)?$" "id:1000034,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq GET" "chain"
+      - SecRule REQUEST_FILENAME "@rx (?i)^/system/logs/log/?$" "ctl:responseBodyAccess=Off"
+      # Jellyfin: exempt arbitrary punctuation in auth and password-change JSON fields.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^watch\.axolotl\.cloud(?::443)?$" "id:1000035,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@streq POST" "chain"
+      - SecRule REQUEST_FILENAME "@rx (?i)^/(?:users/(?:authenticatebyname|new|password|[^/]+/(?:authenticate|password|easypassword))|startup/user)/?$" "ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.Pw,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.Password,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.NewPw,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.CurrentPw,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.NewPassword,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.CurrentPassword"
+      # Sure: multipart file uploads, raw imports, and FinanceKit batches exceed 128 KiB.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^finance\.axolotl\.cloud(?::443)?$" "id:1000036,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:POST|PATCH|PUT)$" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:imports(?:/[^/]+/upload)?|account_statements|transactions/[^/]+/attachments|accounts/[^/]+/equity_grant_imports|users/[^/]+|family_merchants(?:/[^/]+)?|(?:depositories|investments|vehicles|credit_cards|loans|cryptos|other_assets|other_liabilities)(?:/[^/]+)?|api/v1/(?:account_statements|imports(?:/preflight)?|import_sessions/[^/]+/chunks|transactions/[^/]+/attachments|merchants|accounts/[^/]+|financekit/publishers/[^/]+/batches))$" "ctl:requestBodyAccess=Off"
+      # Sure: RFC 8252 OAuth loopback redirect URIs trigger 934110, 931100, and 932130.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^finance\.axolotl\.cloud(?::443)?$" "id:1000037,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^(?:/oauth/(?:authorize|token|applications(?:/[^/]+)?)|/register)$" "ctl:ruleRemoveById=934110,ctl:ruleRemoveById=931100,ctl:ruleRemoveById=932130"
+      # Sure: transaction search and free-text notes trigger libinjection rule 942100.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^finance\.axolotl\.cloud(?::443)?$" "id:1000038,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:api/v1/)?transactions(?:/[^/]+)?$" "ctl:ruleRemoveById=942100"
+      # Audrey Asked: poll and user free-text writes trigger libinjection rule 942100.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^audreyasked\.com(?::443)?$" "id:1000039,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_METHOD "@rx ^(?:POST|PUT|PATCH)$" "chain"
+      - SecRule REQUEST_FILENAME "@rx ^/api/(?:polls(?:/.*)?|users/[^/]+/?)$" "ctl:ruleRemoveById=942100"
+      # Whoami: documented ?env=true query parameter name triggers RCE rule 932250.
+      - SecRule REQUEST_HEADERS:Host "@rx (?i)^whoami\.axolotl\.cloud(?::443)?$" "id:1000040,phase:1,pass,nolog,chain"
+      - SecRule REQUEST_FILENAME "@rx ^/(?:api/?)?$" "ctl:ruleRemoveTargetById=932250;ARGS_NAMES:env"
       - Include @owasp_crs/*.conf
     metric_labels:
       gateway: axolotl
