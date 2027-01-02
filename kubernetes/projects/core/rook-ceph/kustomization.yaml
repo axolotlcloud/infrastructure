@@ -55,6 +55,18 @@ patches:
           memory: 256Mi
 - target:
     kind: Deployment
+    name: rook-ceph-operator
+    namespace: rook-ceph
+  patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/resources
+      value:
+        requests:
+          memory: 768Mi
+        limits:
+          memory: 768Mi
+- target:
+    kind: Deployment
     name: ceph-csi-controller-manager
     namespace: rook-ceph
   patch: |-
