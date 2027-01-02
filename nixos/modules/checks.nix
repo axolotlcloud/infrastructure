@@ -122,15 +122,17 @@
             && !lib.hasSuffix "/info/refs" source.url
             && !lib.hasSuffix "/git-upload-pack" source.url;
           isCommitSha = builtins.match "[0-9a-f]{40}" source.ref != null;
+          tagName = lib.removePrefix "refs/tags/" source.ref;
           isTagRef =
-            builtins.match "[A-Za-z0-9][A-Za-z0-9._/-]*" source.ref != null
-            && source.ref != "HEAD"
-            && !lib.any (prefix: lib.hasPrefix prefix source.ref) [
+            builtins.match "[A-Za-z0-9][A-Za-z0-9._/-]*" tagName != null
+            && tagName != "HEAD"
+            && !lib.any (prefix: lib.hasPrefix prefix tagName) [
               "heads/"
+              "pull/"
+              "refs/"
               "remotes/"
               "tags/"
             ]
-            && (!lib.hasPrefix "refs/" source.ref || lib.hasPrefix "refs/tags/" source.ref)
             && !lib.hasInfix ".." source.ref
             && !lib.hasInfix "//" source.ref
             && !lib.hasSuffix "/" source.ref;

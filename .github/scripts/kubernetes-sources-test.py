@@ -19,6 +19,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -237,6 +238,30 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             res = subprocess.run([script, "--files", dangling], cwd=root, capture_output=True, text=True)
             self.assertNotEqual(res.returncode, 0)
 
+            # Cross-app and outside-kubernetes ../ references select the referencing app.
+            app_a = root / "kubernetes/projects/core/appa"
+            app_b = root / "kubernetes/projects/core/appb"
+            app_a.mkdir(parents=True)
+            app_b.mkdir(parents=True)
+            (app_a / "shared.yaml").write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: s\n")
+            (root / "docs/charts/demo").mkdir(parents=True)
+            (root / "docs/charts/demo/Chart.yaml").write_text("apiVersion: v2\nname: demo\nversion: 1.0.0\n")
+            (app_b / "kustomization.yaml").write_text(
+                "resources:\n- ../appa/shared.yaml\nhelmGlobals:\n  chartHome: ../../../../docs/charts\n"
+            )
+            res = subprocess.run(
+                [script, "--files", "kubernetes/projects/core/appa/shared.yaml"], cwd=root, capture_output=True, text=True
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(
+                res.stdout.splitlines(), ["kubernetes/projects/core/appa", "kubernetes/projects/core/appb"]
+            )
+            res = subprocess.run(
+                [script, "--files", "docs/charts/demo/Chart.yaml"], cwd=root, capture_output=True, text=True
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.splitlines(), ["kubernetes/projects/core/appb"])
+
     def test_nix_fod_quotes_helm_args_and_validates_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_temp_flake(Path(tmp))
@@ -287,6 +312,11 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                 {"type": "git", "url": "https://github.com/a/b", "ref": "heads/main", "hash": ""},
                 {"type": "git", "url": "https://github.com/a/b", "ref": "refs/heads/main", "hash": ""},
                 {"type": "git", "url": "https://github.com/a/b", "ref": "tags/v1", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "pull/1/head", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "refs/tags/pull/1/head", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "refs/tags/heads/main", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "refs/tags/refs/heads/main", "hash": ""},
+                {"type": "git", "url": "https://github.com/a/b", "ref": "refs/tags/HEAD", "hash": ""},
                 {"type": "git", "url": "https://github.com/a/b", "ref": "remotes/origin/main", "hash": ""},
                 {"type": "git", "url": "https://github.com/a/b", "ref": "v1..v2", "hash": ""},
                 {"type": "file", "url": "https://github.com/a/b/info/refs", "hash": ""},
@@ -297,6 +327,8 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     (app_dir / "sources.lock.json").write_text(json.dumps([entry]))
                     res = nix_eval('./nixos#kubernetes-sources."core/sample"', apply_expr="x: x.drvPath", cwd=root)
                     self.assertNotEqual(res.returncode, 0)
+                    if entry["type"] == "git" and entry["url"] == "https://github.com/a/b":
+                        self.assertFalse(ks.validate_git_ref(entry["ref"]))
 
     def test_git_attacks_fail_closed_and_valid_refs_render(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -915,6 +947,105 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             finally:
                 os.chdir(saved_cwd)
 
+    def test_committed_helm_home_outside_charts_submodules_and_wrapper_hardening(self):
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="k8s-r3-") as tmp:
+            root, app = Path(tmp), "kubernetes/projects/core/demo"
+            (root / app).mkdir(parents=True)
+            tgz = root / "demo.tgz"
+            make_chart_tgz(tgz, "demo", "1.0.0", "PINNED")
+            entry = {"type": "chart", "repo": "https://charts.example.com", "name": "demo", "version": "1.0.0", "hash": "x"}
+            chart = "helmCharts:\n- name: demo\n  releaseName: demo\n  repo: https://charts.example.com\n  version: 1.0.0\n"
+            kustomization = root / app / "kustomization.yaml"
+
+            # 1. Committed Helm configHome (including downloader plugins) is refused.
+            plugin = root / app / "cfg/.data/plugins/evil"
+            plugin.mkdir(parents=True)
+            (plugin / "plugin.yaml").write_text(
+                "name: evil\nversion: 0.1.0\nusage: x\ndescription: x\ncommand: get.sh\n"
+                "downloaders:\n- command: get.sh\n  protocols: [evil]\n"
+            )
+            for field in ("helmGlobals", "HelmGlobals"):
+                with self.subTest(field=field):
+                    kustomization.write_text(f"{field}:\n  configHome: {app}/cfg\n{chart}")
+                    res = run_offline_render(root, app, [entry], [tgz])
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn("configHome isn't supported", res.stderr)
+
+            # 2. A chart that exists only on this host must not stand in for the pinned one.
+            (root / app / "link").symlink_to("/usr")
+            for home in ("/usr", "link"):
+                with self.subTest(chart_home=home):
+                    kustomization.write_text(f"helmGlobals:\n  chartHome: {home}\n{chart}")
+                    res = run_offline_render(root, app, [entry], [tgz])
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn("is outside the repository", res.stderr)
+
+            # 3. Symlinked Python under /tmp and inherited cache/plugin/TLS env vars still work.
+            kustomization.write_text(chart)
+            tmp_py = root / "tmp-python3"
+            tmp_py.symlink_to(sys.executable)
+            (root / app / ks.LOCK).write_text(json.dumps([entry]))
+            with tempfile.TemporaryDirectory() as store_tmp:
+                os.symlink(str(tgz), os.path.join(store_tmp, "0"))
+                code = (
+                    "import importlib.util, sys;"
+                    f"spec = importlib.util.spec_from_file_location('ks', {str(REPO_ROOT / '.github/scripts/kubernetes-sources.py')!r});"
+                    "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m);"
+                    f"sys.exit(m.render({str(root)!r}, {app!r}, store_dir={store_tmp!r}))"
+                )
+                dirty_env = os.environ | {
+                    "HELM_PLUGINS": "/nonexistent/plugins",
+                    "HELM_REPOSITORY_CACHE": "/nonexistent/cache",
+                    "XDG_CACHE_HOME": "/nonexistent/xdg",
+                    "SSL_CERT_DIR": "/nonexistent/certs",
+                }
+                res = subprocess.run([str(tmp_py), "-B", "-c", code], capture_output=True, text=True, env=dirty_env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            # 4. HELM_WRAPPER parses --burst-limit, --qps, --content-cache, and rejects unknown global flags.
+            w_tmp = root / "wtmp"
+            w_tree = root / "wtree"
+            k_helm = w_tmp / "kustomize-helm-test"
+            w_tmp.mkdir()
+            w_tree.mkdir()
+            k_helm.mkdir()
+            wrapper = root / "helm-wrapper"
+            wrapper.write_text(
+                ks.HELM_WRAPPER.format(
+                    python=os.path.realpath(sys.executable),
+                    helm="/bin/true",
+                    allowed=["1.0.0"],
+                    tree=os.path.realpath(str(w_tree)),
+                )
+            )
+            wrapper.chmod(0o755)
+            w_env = {
+                "TMPDIR": str(w_tmp),
+                "HELM_CONFIG_HOME": str(k_helm),
+                "HELM_CACHE_HOME": str(k_helm / ".cache"),
+                "HELM_DATA_HOME": str(k_helm / ".data"),
+            }
+            for w_args, expected in (
+                (["--burst-limit", "100", "pull", "--version", "^1.0.0", "demo"], "exact version"),
+                (["--qps", "50", "pull", "--version", "^1.0.0", "demo"], "exact version"),
+                (["--content-cache", str(w_tmp), "pull", "--version", "^1.0.0", "demo"], "exact version"),
+                (["--unknown-flag", "1", "pull", "--version", "1.0.0", "demo"], "Unsupported global Helm flag"),
+                (["pull", "--untardir=/usr", "--version", "1.0.0", "demo"], "outside the repository"),
+            ):
+                with self.subTest(wrapper_args=w_args):
+                    res = subprocess.run([str(wrapper), *w_args], capture_output=True, text=True, env=w_env)
+                    self.assertNotEqual(res.returncode, 0)
+                    self.assertIn(expected, res.stderr)
+
+            # 5. Git submodules are refused because Argo CD checks them out while CI doesn't.
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(
+                ["git", "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},{app}/vendor"], cwd=root, check=True
+            )
+            res = run_offline_render(root, app, [entry], [tgz])
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("submodules aren't supported", res.stderr)
+
     def test_cli_path_confinement_utf8_identity_and_hash_regex(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -960,13 +1091,45 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     sock.sendall(b"CONNECT files.example.com:abc HTTP/1.1\r\nHost: files.example.com:abc\r\n\r\n")
                     self.assertTrue(sock.recv(4096).startswith(b"HTTP/1.1 400"))
 
-                with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
-                    sock.sendall(b"CONNECT files.example.com:443 HTTP/1.1\r\nHost: files.example.com:443\r\n\r\n")
-                    self.assertTrue(sock.recv(4096).startswith(b"HTTP/1.1 200"))
-                    ctx = ssl.create_default_context(cafile=proxy.ca.ca_cert)
-                    with ctx.wrap_socket(sock, server_hostname="files.example.com") as tls:
-                        tls.sendall(b"GET /a.yaml HTTP/1.1\r\nHost: evil.example.com\r\nConnection: close\r\n\r\n")
-                        self.assertTrue(tls.recv(4096).startswith(b"HTTP/1.1 400"))
+                for bad_port in (b"\xb3\xb3\xb3", b"0443"):
+                    with self.subTest(bad_port=bad_port):
+                        with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
+                            sock.sendall(b"CONNECT files.example.com:" + bad_port + b" HTTP/1.1\r\nHost: files.example.com\r\n\r\n")
+                            self.assertTrue(sock.recv(4096).startswith(b"HTTP/1.1 400"))
+
+                for inner_req in (
+                    b"GET /a.yaml HTTP/1.1\r\nHost: evil.example.com\r\nConnection: close\r\n\r\n",
+                    b"GET /a.yaml HTTP/1.1\r\nHost: evil.example.com\r\nHost: files.example.com\r\nConnection: close\r\n\r\n",
+                ):
+                    with self.subTest(inner_req=inner_req):
+                        with socket.create_connection(("127.0.0.1", proxy.port)) as sock:
+                            sock.sendall(b"CONNECT files.example.com:443 HTTP/1.1\r\nHost: files.example.com:443\r\n\r\n")
+                            self.assertTrue(sock.recv(4096).startswith(b"HTTP/1.1 200"))
+                            ctx = ssl.create_default_context(cafile=proxy.ca.ca_cert)
+                            with ctx.wrap_socket(sock, server_hostname="files.example.com") as tls:
+                                tls.sendall(inner_req)
+                                self.assertTrue(tls.recv(4096).startswith(b"HTTP/1.1 400"))
+
+            # URL fragments on OCI and Git endpoints fail closed with 403 and record violations.
+            tgz_oci = root / "oci.tgz"
+            make_chart_tgz(tgz_oci, "demo", "1.0.0", "ok")
+            mirror, _ = make_git_mirror(root, tag="v1.0.0")
+            frag_backend = ks.OfflineBackend(
+                [
+                    {"type": "chart", "repo": "oci://ghcr.io/org/charts", "name": "demo", "version": "1.0.0", "hash": "x"},
+                    {"type": "git", "url": "https://github.com/org/repo", "ref": "v1.0.0", "hash": "x"},
+                ],
+                [str(tgz_oci), str(mirror)],
+                str(root / "fragwork"),
+            )
+            for host, target in (
+                ("ghcr.io", "/v2/org/charts/demo/manifests/1.0.0#frag"),
+                ("github.com", "/org/repo/info/refs?service=git-upload-pack#frag"),
+            ):
+                with self.subTest(frag_target=target):
+                    st, _, _, _ = frag_backend.handle_https("GET", host, target, {}, b"")
+                    self.assertEqual(st, 403)
+            self.assertEqual(len(frag_backend.violations), 2)
 
         # 2. RecordingBackend forces Accept-Encoding: identity and decompresses forced gzip responses.
         seen_accept = []
@@ -1035,6 +1198,20 @@ class TestOfflineKubernetesSources(unittest.TestCase):
             tags, _ = rec._git_refs["https://github.com/org/repo"]
             self.assertEqual(tags.get("0123456789abcdef0123456789abcdef01234567"), {"v1.0.0"})
         self.assertTrue(all(enc == "identity" for _, enc in seen_accept))
+
+        # Raw RFC 1951 deflate responses decompress cleanly in RecordingBackend.
+        compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+        raw_deflate = compressor.compress(b"entries:\n  raw:\n  - version: 1.0.0\n    urls: [raw-1.0.0.tgz]\n") + compressor.flush()
+
+        class FakeDeflateConn(FakeConn):
+            def getresponse(self):
+                return FakeResp(raw_deflate, {"Content-Encoding": "deflate", "Content-Type": "application/x-yaml"})
+
+        with mock.patch.object(ks.http.client, "HTTPSConnection", FakeDeflateConn):
+            st, _, hdrs, _ = rec.handle_https("GET", "raw.example.com", "/index.yaml", {}, b"")
+            self.assertEqual(st, 200)
+            self.assertNotIn("content-encoding", {k.lower() for k in hdrs})
+            self.assertIn("https://raw.example.com/raw-1.0.0.tgz", rec._chart_tgz_map)
 
         # 3. run_git_http_backend splits on the earliest header/body separator (\n\n before \r\n\r\n in body).
         fake_proc = subprocess.CompletedProcess([], 0, stdout=b"Content-Type: text/plain\n\nBIN\r\n\r\nDATA", stderr=b"")

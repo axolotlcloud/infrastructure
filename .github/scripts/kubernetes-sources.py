@@ -76,19 +76,53 @@ OCI_MANIFEST_RE = re.compile(r"^/v2/(.+)/manifests/([^/]+)$")
 OCI_REALM_RE = re.compile(r'realm="([^"]+)"')
 # Encrypted git-crypt files stay out of render copies.
 SECRET_FILES = ("talos/secrets.yaml", "network/terraform.tfvars")
-# Runs helm for Kustomize, requiring pull --version to match an exact pinned version.
+# Short names that Git resolves to something other than a tag.
+NON_TAG_PREFIXES = ("heads/", "pull/", "refs/", "remotes/", "tags/")
+# Host cache, plugin, and TLS directories that must not leak into offline renders.
+STRIP_ENV = (
+    "HELM_CACHE_HOME",
+    "HELM_CONFIG_HOME",
+    "HELM_CONTENT_CACHE",
+    "HELM_DATA_HOME",
+    "HELM_PLUGINS",
+    "HELM_REGISTRY_CONFIG",
+    "HELM_REPOSITORY_CACHE",
+    "HELM_REPOSITORY_CONFIG",
+    "SSL_CERT_DIR",
+    "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+)
+# Runs helm for Kustomize, requiring exact pinned versions, in-repo charts, and
+# Kustomize's temporary Helm home (blocking committed Helm plugins).
 HELM_WRAPPER = """#!{python} -I
 import os, sys
 
 args = sys.argv[1:]
+tmp = os.path.realpath(os.environ["TMPDIR"])
+for name in ("HELM_CONFIG_HOME", "HELM_CACHE_HOME", "HELM_DATA_HOME"):
+    if not os.path.realpath(os.environ.get(name, "")).startswith(tmp + "/kustomize-helm-"):
+        sys.exit("helmGlobals.configHome isn't supported")
+for arg in args:
+    path = arg.split("=", 1)[1] if arg.startswith("-") and "=" in arg else arg
+    if path.startswith("/") and not (os.path.realpath(path) + "/").startswith(({tree!r} + "/", tmp + "/")):
+        sys.exit(f"Helm path {{arg}} is outside the repository")
 i = 0
+bool_flags = ("--debug", "-h", "--help", "--kube-insecure-skip-tls-verify")
 value_flags = (
+    "--burst-limit", "--color", "--colour", "--content-cache",
     "--kube-apiserver", "--kube-as-group", "--kube-as-user", "--kube-ca-file",
     "--kube-context", "--kube-tls-server-name", "--kube-token", "--kubeconfig",
-    "-n", "--namespace", "--registry-config", "--repository-cache", "--repository-config",
+    "-n", "--namespace", "--qps", "--registry-config", "--repository-cache", "--repository-config",
 )
 while i < len(args) and args[i].startswith("-"):
-    i += 2 if args[i] in value_flags else 1
+    flag = args[i]
+    if flag in value_flags:
+        i += 2
+    elif flag in bool_flags or ("=" in flag and flag.split("=", 1)[0] in (*bool_flags, *value_flags)):
+        i += 1
+    else:
+        sys.exit(f"Unsupported global Helm flag: {{flag}}")
 if i < len(args) and args[i] == "pull":
     version = None
     j = i + 1
@@ -160,6 +194,10 @@ def repo_files(root):
     """Lists tracked and non-ignored files in a Git checkout, or None outside Git."""
     if not os.path.exists(os.path.join(root, ".git")):
         return None
+    staged = subprocess.run(["git", "-C", root, "ls-files", "-z", "--stage"], check=True, stdout=subprocess.PIPE).stdout
+    # Argo CD checks submodules out, but CI doesn't.
+    if any(entry.startswith(b"160000 ") for entry in staged.split(b"\0")):
+        sys.exit("Git submodules aren't supported by offline rendering.")
     out = subprocess.run(
         ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         check=True,
@@ -247,11 +285,11 @@ def write_lock(app, sources):
 def validate_git_ref(ref):
     if COMMIT_SHA_RE.fullmatch(ref):
         return True
+    tag = ref.removeprefix("refs/tags/")
     return bool(
-        GIT_REF_RE.fullmatch(ref)
-        and ref != "HEAD"
-        and not ref.startswith(("heads/", "remotes/", "tags/"))
-        and (not ref.startswith("refs/") or ref.startswith("refs/tags/"))
+        GIT_REF_RE.fullmatch(tag)
+        and tag != "HEAD"
+        and not tag.startswith(NON_TAG_PREFIXES)
         and ".." not in ref
         and "//" not in ref
         and not ref.endswith("/")
@@ -483,7 +521,11 @@ def read_http_request(rfile):
         if hline in (b"", b"\r\n", b"\n"):
             break
         key, _, val = hline.decode("latin-1").partition(":")
-        headers[key.strip().lower()] = val.strip()
+        k, v = key.strip().lower(), val.strip()
+        if k == "host" and k in headers:
+            headers[k] = f"{headers[k]}, {v}"
+        else:
+            headers[k] = v
     body = b""
     if "chunked" in headers.get("transfer-encoding", "").lower():
         chunks = []
@@ -786,6 +828,9 @@ class OfflineBackend:
         parsed = urlsplit(target)
         path, query = parsed.path, parsed.query
         full_url = f"https://{host}{target}"
+        if parsed.fragment:
+            self.record_violation(f"Unpinned request: {method} {full_url}")
+            return 403, "Forbidden", {"Content-Type": "text/plain"}, b"Request not in sources.lock.json\n"
 
         if method in ("GET", "HEAD") and full_url in self.files:
             idx, store_path = self.files[full_url]
@@ -935,7 +980,10 @@ class RecordingBackend:
                     data = gzip.decompress(data)
                     resp_headers = {k: v for k, v in resp_headers.items() if k.lower() != "content-encoding"}
                 elif data and encoding == "deflate":
-                    data = zlib.decompress(data)
+                    try:
+                        data = zlib.decompress(data)
+                    except zlib.error:
+                        data = zlib.decompress(data, -zlib.MAX_WBITS)
                     resp_headers = {k: v for k, v in resp_headers.items() if k.lower() != "content-encoding"}
                 return resp.status, resp.reason, resp_headers, data
             finally:
@@ -946,6 +994,10 @@ class RecordingBackend:
         parsed = urlsplit(target)
         path, query = parsed.path, parsed.query
         full_url = f"https://{host}{target}"
+        if parsed.fragment:
+            with self._lock:
+                self.errors.append(f"Disallowed fragment in request: {method} {full_url}")
+            return 403, "Forbidden", {"Content-Type": "text/plain"}, b"URL fragments are not allowed\n"
 
         # 1. Serve unchanged files from existing Nix store cache.
         if self.cached and method == "GET" and full_url in self.cached.files:
@@ -1159,7 +1211,9 @@ class ProxyServer:
                     )
                     return
                 host, sep, port_str = target.rpartition(":")
-                if not sep or not host or not port_str.isdigit():
+                if not sep or not host or not (
+                    port_str.isascii() and port_str.isdigit() and (len(port_str) == 1 or not port_str.startswith("0"))
+                ):
                     if hasattr(outer.backend, "record_violation"):
                         outer.backend.record_violation(f"Malformed CONNECT target: {target}")
                     write_http_response(
@@ -1233,6 +1287,7 @@ class ProxyServer:
             "GIT_ALLOW_PROTOCOL": "https",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "HELM_NO_PLUGINS": "1",
             "HOME": home_dir,
             "TMPDIR": tmp_dir,
         }
@@ -1271,6 +1326,7 @@ def render_worker(args):
     store_paths = cfg["store_paths"]
     allow_unused = cfg["allow_unused"]
     root_fd = args.root_fd
+    python_bin = os.path.realpath(sys.executable)
     os.chdir("/")
 
     bring_up_loopback()
@@ -1322,10 +1378,17 @@ def render_worker(args):
                     allowed_versions.add(ver.removeprefix("v"))
         helm_wrapper = os.path.join(proxy_dir, "helm")
         with open(helm_wrapper, "w") as file:
-            file.write(HELM_WRAPPER.format(python=sys.executable, helm=helm_bin, allowed=sorted(allowed_versions)))
+            file.write(
+                HELM_WRAPPER.format(
+                    python=python_bin,
+                    helm=helm_bin,
+                    allowed=sorted(allowed_versions),
+                    tree=os.path.realpath(tree),
+                )
+            )
         os.chmod(helm_wrapper, 0o755)
         with ProxyServer(backend, proxy_dir, ca_key_dir=ca_key_dir) as proxy:
-            env = os.environ | proxy.env(home_dir, sub_tmp)
+            env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV} | proxy.env(home_dir, sub_tmp)
             build = subprocess.run(
                 [
                     "kustomize",
@@ -1439,7 +1502,7 @@ def render(root, app, allow_unused=False, lock_root=None, store_dir=None):
         worker_cmd = [
             "unshare",
             "-rmn",
-            sys.executable,
+            os.path.realpath(sys.executable),
             os.path.abspath(__file__),
             "_render-worker",
             "--root-fd",
@@ -1471,7 +1534,7 @@ def discover_sources_for_app(app, cached_offline=None):
             os.makedirs(directory, exist_ok=True)
         backend = RecordingBackend(cached_offline=cached_offline)
         with ProxyServer(backend, proxy_dir) as proxy:
-            env = os.environ | proxy.env(home_dir, sub_tmp)
+            env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV} | proxy.env(home_dir, sub_tmp)
             build = subprocess.run(
                 [
                     "kustomize",

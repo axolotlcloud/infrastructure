@@ -64,18 +64,17 @@ for path in "${changed[@]}"; do
   if [[ $path =~ ^(kubernetes/projects/[^/]+/[^/]+)/ ]]; then
     app=${BASH_REMATCH[1]}
     if [[ -d $app ]]; then affected[$app]=1; fi
-  elif [[ $path == kubernetes/* ]]; then
-    if [[ -z $refs_loaded ]]; then
-      refs=$(references)
-      refs_loaded=1
-    fi
-    while read -r app ref; do
-      [[ -n $app ]] || continue
-      if [[ $path == "$ref" || $path == "$ref"/* ]]; then
-        affected[$app]=1
-      fi
-    done <<<"$refs"
   fi
+  if [[ -z $refs_loaded ]]; then
+    refs=$(references)
+    refs_loaded=1
+  fi
+  while read -r app ref; do
+    [[ -n $app ]] || continue
+    if [[ $path == "$ref" || $path == "$ref"/* ]]; then
+      affected[$app]=1
+    fi
+  done <<<"$refs"
 done
 
 if ((${#affected[@]})); then
