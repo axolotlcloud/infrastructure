@@ -92,6 +92,27 @@ alloy:
       // loki.process receives log entries from other Loki components, applies one or more processing stages,
       // and forwards the results to the list of receivers in the component's arguments.
       loki.process "pod_logs" {
+        // Drop raw Coraza warning lines that can embed matched secrets or query values.
+        stage.match {
+          selector = "{namespace=\"istio-ingress\", container=\"istio-proxy\"} |~ `wasm log[^\"{]*: \\[client \"[^\"]*\"\\] Coraza:`"
+          action   = "drop"
+        }
+
+        // Strip query strings and matched data values from Coraza AuditLog JSON before Loki.
+        stage.match {
+          selector = "{namespace=\"istio-ingress\", container=\"istio-proxy\"} |= \"AuditLog:\""
+
+          stage.replace {
+            expression = "\"uri\":\"(?:[^\"\\\\?]|\\\\.)*(\\?(?:[^\"\\\\]|\\\\.)*)\""
+            replace    = ""
+          }
+
+          stage.replace {
+            expression = "\"data\":\"((?:[^\"\\\\]|\\\\.)*)\""
+            replace    = "[redacted]"
+          }
+        }
+
         stage.static_labels {
             values = {
               cluster = "axolotl",
