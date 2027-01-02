@@ -1,0 +1,9 @@
+[
+  {
+    "type": "chart",
+    "repo": "https://ot-container-kit.github.io/helm-charts",
+    "name": "redis-operator",
+    "version": "0.28.1",
+    "hash": "sha256-2M0npwrxfX84PJsiaqMQ2I+2ZMv083S0+Sc1SZ6lYlg="
+  }
+]

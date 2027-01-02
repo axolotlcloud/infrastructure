@@ -1,0 +1,7 @@
+[
+  {
+    "type": "file",
+    "url": "https://raw.githubusercontent.com/alex1989hu/kubelet-serving-cert-approver/refs/tags/v0.12.1/deploy/ha-install.yaml",
+    "hash": "sha256-QYSZOkTh7H1YXZMNLnIpjscKNh/0FcMjMR2YKBA/yz4="
+  }
+]

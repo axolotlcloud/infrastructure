@@ -1,0 +1,9 @@
+[
+  {
+    "type": "chart",
+    "repo": "https://grafana.github.io/helm-charts",
+    "name": "alloy",
+    "version": "1.17.0",
+    "hash": "sha256-4q9LSaParC72cQw+536gW+54WqmUlkuAhkihapDAFHs="
+  }
+]

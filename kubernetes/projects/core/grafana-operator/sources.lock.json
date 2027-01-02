@@ -1,0 +1,7 @@
+[
+  {
+    "type": "file",
+    "url": "https://github.com/grafana/grafana-operator/releases/download/v5.26.0/kustomize-cluster_scoped.yaml",
+    "hash": "sha256-V5p847V8CW+PZh64Lbf9V5rR2MMEsNof4iS0N078G9w="
+  }
+]

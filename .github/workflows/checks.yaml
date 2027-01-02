@@ -37,6 +37,17 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # Offline Kubernetes renders require unprivileged user namespaces.
+      - name: Enable unprivileged user namespaces
+        if: matrix.group == 'kubernetes'
+        run: |
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if ! unshare -rmn true; then
+            echo "Offline Kubernetes rendering requires unprivileged user namespaces (unshare -rmn failed)." >&2
+            exit 1
+          fi
       - name: Run prek
         env:
           GROUP: ${{ matrix.group }}

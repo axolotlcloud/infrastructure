@@ -26,7 +26,7 @@ build_pkg() {
     nix build --out-link "$out" "./nixos#$pkg" </dev/null >&2
   fi
   touch -h "$out"
-  pkg_out=$out
+  pkg_out=$(readlink -f "$out")
 }
 
 if [[ -z ${CHECK_TOOLS:-} ]]; then

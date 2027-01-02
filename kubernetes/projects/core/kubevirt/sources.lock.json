@@ -1,0 +1,7 @@
+[
+  {
+    "type": "file",
+    "url": "https://github.com/kubevirt/kubevirt/releases/download/v1.8.4/kubevirt-operator.yaml",
+    "hash": "sha256-0dgmTuxbgCwSK+xsVNjDsR4RnuKlx1YCqqi1PqOFfto="
+  }
+]

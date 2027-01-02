@@ -3,7 +3,12 @@
 # it, and CI runs prek inside the default devShell, so both use these versions.
 {
   perSystem =
-    { config, pkgs, ... }:
+    {
+      config,
+      lib,
+      pkgs,
+      ...
+    }:
     let
       # Upstream release binaries, so builds match Argo CD v3.6.7
       # (hack/tool-versions.sh) rather than whatever nixpkgs ships.
@@ -95,8 +100,206 @@
         kubernetes = "${kubernetesSchemas}/v${kubernetesVersion}-standalone-strict";
         crds-catalog = crdsCatalog;
       };
+
+      # Fetches an entry of an app's sources.lock.json. The name hashes all
+      # fields except hash so any change forces a re-fetch.
+      fetchSource =
+        source:
+        let
+          id = builtins.hashString "sha256" (builtins.toJSON (removeAttrs source [ "hash" ]));
+          validChartName = builtins.match "[A-Za-z0-9][A-Za-z0-9._-]*" source.name != null;
+          validChartVersion =
+            builtins.match "v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?" source.version
+            != null;
+          repoParts = lib.splitString "/" source.repo;
+          validChartRepo =
+            builtins.match "(https|oci)://[^/@[:space:]?#]+(/.*)?" source.repo != null
+            && !lib.elem "." repoParts
+            && !lib.elem ".." repoParts
+            && (!lib.hasPrefix "oci://" source.repo || !lib.hasSuffix "/" source.repo);
+          validFileUrl =
+            builtins.match "https://[^/@[:space:]?#]+/[^[:space:]#]+" source.url != null
+            && !lib.hasSuffix "/info/refs" source.url
+            && !lib.hasSuffix "/git-upload-pack" source.url;
+          isCommitSha = builtins.match "[0-9a-f]{40}" source.ref != null;
+          tagName = lib.removePrefix "refs/tags/" source.ref;
+          isTagRef =
+            builtins.match "[A-Za-z0-9][A-Za-z0-9._/-]*" tagName != null
+            && tagName != "HEAD"
+            && !lib.any (prefix: lib.hasPrefix prefix tagName) [
+              "heads/"
+              "pull/"
+              "refs/"
+              "remotes/"
+              "tags/"
+            ]
+            && !lib.hasInfix ".." source.ref
+            && !lib.hasInfix "//" source.ref
+            && !lib.hasSuffix "/" source.ref;
+          gitParts = lib.splitString "/" (lib.removePrefix "https://github.com/" source.url);
+          validGit =
+            builtins.match "https://github\\.com/[^/@[:space:]?#]+/[^/@[:space:]?#]+" source.url != null
+            && !lib.elem "." gitParts
+            && !lib.elem ".." gitParts
+            && !lib.hasInfix ".git" (lib.toLower (lib.removePrefix "https://github.com/" source.url))
+            && !lib.elem "_git" (lib.splitString "/" (lib.toLower source.url))
+            && (isCommitSha || isTagRef);
+          label =
+            {
+              file = baseNameOf source.url;
+              git = "${baseNameOf source.url}-${source.ref}";
+              chart = "${source.name}-${source.version}";
+            }
+            .${source.type};
+          name = lib.strings.sanitizeDerivationName "${label}-source-${builtins.substring 0 16 id}";
+          hash = if source.hash == "" then lib.fakeHash else source.hash;
+          chartRef =
+            if lib.hasPrefix "oci://" source.repo then "${source.repo}/${source.name}" else source.name;
+          pullArgs =
+            lib.optionals (!lib.hasPrefix "oci://" source.repo) [
+              "--repo"
+              source.repo
+            ]
+            ++ [
+              "--version"
+              source.version
+              "--destination"
+              "pulled"
+              "--"
+              chartRef
+            ];
+        in
+        {
+          file =
+            assert lib.assertMsg validFileUrl "Invalid file URL: ${source.url}";
+            pkgs.fetchurl {
+              inherit name hash;
+              inherit (source) url;
+            };
+          # Deterministic shallow bare mirror served to real git via Smart HTTP.
+          git =
+            assert lib.assertMsg validGit "Invalid git source: ${source.url} (${source.ref})";
+            pkgs.runCommand name
+              {
+                nativeBuildInputs = [
+                  pkgs.git
+                  pkgs.cacert
+                ];
+                impureEnvVars = lib.fetchers.proxyImpureEnvVars;
+                outputHashMode = "recursive";
+                outputHash = hash;
+              }
+              ''
+                export HOME=$TMPDIR
+                export GIT_CONFIG_NOSYSTEM=1
+                export GIT_CONFIG_GLOBAL=/dev/null
+                url=${lib.escapeShellArg source.url}
+                ref=${lib.escapeShellArg source.ref}
+                git init --bare -q work.git
+                if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then
+                  for attempt in 1 2 3; do
+                    if git -C work.git fetch -q --depth=1 --no-tags "$url" "$ref"; then
+                      break
+                    fi
+                    [[ $attempt -lt 3 ]] || exit 1
+                    sleep $((attempt * 5))
+                  done
+                  mkdir -p "$out/objects/pack" "$out/refs/pinned"
+                  git -C work.git rev-parse FETCH_HEAD > "$out/refs/pinned/$ref"
+                  git -C work.git update-ref "refs/pinned/$ref" FETCH_HEAD
+                else
+                  tag=''${ref#refs/tags/}
+                  if git ls-remote "$url" "refs/$tag" "refs/heads/$tag" | grep -q .; then
+                    echo "Ref $ref matches a branch or other ref in $url; pin a commit SHA or unambiguous tag" >&2
+                    exit 1
+                  fi
+                  for attempt in 1 2 3; do
+                    if git -C work.git fetch -q --depth=1 --no-tags "$url" "refs/tags/$tag:refs/tags/$tag"; then
+                      break
+                    fi
+                    [[ $attempt -lt 3 ]] || exit 1
+                    sleep $((attempt * 5))
+                  done
+                  mkdir -p "$out/objects/pack" "$(dirname "$out/refs/tags/$tag")"
+                  git -C work.git rev-parse "refs/tags/$tag" > "$out/refs/tags/$tag"
+                fi
+                if [[ -f work.git/shallow ]]; then
+                  LC_ALL=C sort -u work.git/shallow > "$out/shallow"
+                fi
+                printf 'ref: refs/heads/__unpinned__\n' > "$out/HEAD"
+                printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n[uploadpack]\n\tallowReachableSHA1InWant = true\n[http]\n\tuploadpack = true\n' > "$out/config"
+                git -C work.git rev-list --objects --all | awk '{print $1}' | LC_ALL=C sort -u | \
+                  git -C work.git -c pack.threads=1 -c pack.compression=0 -c pack.writeReverseIndex=false \
+                    pack-objects -q --window=0 --depth=0 ../pack-out >/dev/null
+                mv pack-out-*.pack pack-out-*.idx "$out/objects/pack/"
+                for f in "$out/objects/pack"/pack-out-*; do
+                  mv "$f" "''${f/pack-out-/pack-}"
+                done
+              '';
+          # Raw chart archive; real helm pull --untar unpacks it at render time.
+          chart =
+            assert lib.assertMsg validChartRepo "Invalid chart repo: ${source.repo}";
+            assert lib.assertMsg validChartName "Invalid chart name: ${source.name}";
+            assert lib.assertMsg validChartVersion "Invalid chart version: ${source.version}";
+            pkgs.runCommand name
+              {
+                nativeBuildInputs = [
+                  helm
+                  pkgs.cacert
+                ];
+                impureEnvVars = lib.fetchers.proxyImpureEnvVars;
+                outputHashMode = "flat";
+                outputHash = hash;
+              }
+              ''
+                export HOME=$TMPDIR
+                mkdir pulled
+                for attempt in 1 2 3; do
+                  if helm pull ${lib.escapeShellArgs pullArgs}; then
+                    mv pulled/*.tgz "$out"
+                    exit
+                  fi
+                  sleep $((attempt * 5))
+                done
+                exit 1
+              '';
+        }
+        .${source.type};
+
+      # Pinned remote sources per app, keyed by "<project>/<app>".
+      projectsDir = ../../kubernetes/projects;
+      lockEntry =
+        lock:
+        let
+          rel = lib.removePrefix "${toString projectsDir}/" (toString lock);
+          parts = lib.splitString "/" rel;
+          project = builtins.elemAt parts 0;
+          app = builtins.elemAt parts 1;
+          key = "${project}/${app}";
+          drvName = lib.strings.sanitizeDerivationName "kubernetes-sources-${project}-${app}";
+        in
+        assert lib.assertMsg (
+          builtins.length parts == 3 && builtins.elemAt parts 2 == "sources.lock.json"
+        ) "Unexpected lock file path: kubernetes/projects/${rel}";
+        lib.nameValuePair key (
+          pkgs.linkFarm drvName (
+            lib.imap0 (i: source: {
+              name = toString i;
+              path = fetchSource source;
+            }) (lib.importJSON lock)
+          )
+        );
+      kubernetes-sources = lib.listToAttrs (
+        map lockEntry (
+          lib.filter (path: baseNameOf path == "sources.lock.json") (
+            lib.filesystem.listFilesRecursive projectsDir
+          )
+        )
+      );
     in
     {
+      legacyPackages = { inherit kubernetes-sources; };
+
       packages = {
         inherit
           kustomize
@@ -120,10 +323,12 @@
             pkgs.git
             pkgs.gitleaks
             pkgs.gnugrep
+            pkgs.openssl
             pkgs.opentofu
             pkgs.prek
             pkgs.python3
             pkgs.shellcheck
+            pkgs.util-linux
             pkgs.uv
             pkgs.yq-go
             pkgs.zizmor

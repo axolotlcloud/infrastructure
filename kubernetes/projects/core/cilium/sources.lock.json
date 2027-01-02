@@ -1,0 +1,9 @@
+[
+  {
+    "type": "chart",
+    "repo": "https://helm.cilium.io",
+    "name": "cilium",
+    "version": "1.19.12",
+    "hash": "sha256-9KvsbT8hWHyshJ+6LHTwVTBv0sk27HtWOXeKPYYsrMI="
+  }
+]

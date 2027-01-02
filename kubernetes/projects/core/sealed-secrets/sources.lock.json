@@ -1,0 +1,7 @@
+[
+  {
+    "type": "file",
+    "url": "https://github.com/bitnami-labs/sealed-secrets/releases/download/v0.41.2/controller.yaml",
+    "hash": "sha256-WXOxjvd66R5GS6xiVCoSxIhEoI2mnYDkWo/H8NZ/4gU="
+  }
+]
