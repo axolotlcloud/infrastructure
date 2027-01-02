@@ -19,6 +19,8 @@ images:
   newTag: v2.46.1
 - name: public.ecr.aws/docker/library/haproxy
   newTag: 3.0.35-alpine
+- name: public.ecr.aws/docker/library/redis
+  newTag: 8.12.2-alpine
 
 patches:
 - path: ./configmap.yaml
