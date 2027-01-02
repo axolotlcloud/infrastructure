@@ -24002,11 +24002,10 @@ spec:
           name: http
         resources:
           limits:
-            cpu: 20m
-            memory: 40Mi
+            memory: 64Mi
           requests:
             cpu: 10m
-            memory: 20Mi
+            memory: 64Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24027,11 +24026,10 @@ spec:
         name: module-configmap-reloader
         resources:
           limits:
-            cpu: 20m
-            memory: 40Mi
+            memory: 64Mi
           requests:
             cpu: 10m
-            memory: 20Mi
+            memory: 64Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24058,11 +24056,10 @@ spec:
           name: https
         resources:
           limits:
-            cpu: 20m
-            memory: 40Mi
+            memory: 64Mi
           requests:
             cpu: 10m
-            memory: 20Mi
+            memory: 64Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24121,11 +24118,10 @@ spec:
         name: kube-state-metrics
         resources:
           limits:
-            cpu: 100m
-            memory: 250Mi
+            memory: 192Mi
           requests:
             cpu: 10m
-            memory: 190Mi
+            memory: 192Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24148,11 +24144,10 @@ spec:
           name: https-main
         resources:
           limits:
-            cpu: 40m
             memory: 40Mi
           requests:
             cpu: 20m
-            memory: 20Mi
+            memory: 40Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24175,11 +24170,10 @@ spec:
           name: https-self
         resources:
           limits:
-            cpu: 20m
             memory: 40Mi
           requests:
             cpu: 10m
-            memory: 20Mi
+            memory: 40Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24256,7 +24250,6 @@ spec:
           periodSeconds: 5
         resources:
           limits:
-            cpu: 250m
             memory: 180Mi
           requests:
             cpu: 102m
@@ -24335,6 +24328,10 @@ spec:
         - --disable-unmanaged-prometheus-configuration=true
         - --kubelet-endpoints=true
         - --kubelet-endpointslice=true
+        - --config-reloader-cpu-limit=0
+        - --config-reloader-memory-limit=64Mi
+        - --config-reloader-cpu-request=10m
+        - --config-reloader-memory-request=64Mi
         env:
         - name: GOGC
           value: "30"
@@ -24345,11 +24342,10 @@ spec:
           name: http
         resources:
           limits:
-            cpu: 200m
             memory: 200Mi
           requests:
             cpu: 100m
-            memory: 100Mi
+            memory: 200Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24367,11 +24363,10 @@ spec:
           name: https
         resources:
           limits:
-            cpu: 20m
             memory: 40Mi
           requests:
             cpu: 10m
-            memory: 20Mi
+            memory: 40Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24514,11 +24509,10 @@ spec:
         name: node-exporter
         resources:
           limits:
-            cpu: 250m
-            memory: 180Mi
+            memory: 64Mi
           requests:
             cpu: 102m
-            memory: 180Mi
+            memory: 64Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -24553,11 +24547,10 @@ spec:
           name: https
         resources:
           limits:
-            cpu: 20m
-            memory: 40Mi
+            memory: 64Mi
           requests:
             cpu: 10m
-            memory: 20Mi
+            memory: 64Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
@@ -25009,7 +25002,6 @@ spec:
   replicas: 3
   resources:
     limits:
-      cpu: 100m
       memory: 100Mi
     requests:
       cpu: 4m
@@ -25058,8 +25050,10 @@ spec:
   probeSelector: {}
   replicas: 2
   resources:
+    limits:
+      memory: 8Gi
     requests:
-      memory: 400Mi
+      memory: 8Gi
   retention: 7d
   ruleNamespaceSelector: {}
   ruleSelector: {}

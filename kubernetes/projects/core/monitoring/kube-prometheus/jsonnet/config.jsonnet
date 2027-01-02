@@ -11,6 +11,13 @@ local clientCertExpirationExpr(threshold) = |||
   apiserver_client_certificate_expiration_seconds_count{job="apiserver"} > 0 and on (job) histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"0(\\.0)?"}[5m]) or clamp_min(rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le!~"0(\\.0)?|1800(\\.0)?"}[5m]) - on (job, instance) group_left () (rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"1800(\\.0)?"}[5m]) - on (job, instance) rate(apiserver_client_certificate_expiration_seconds_bucket{job="apiserver",le=~"0(\\.0)?"}[5m])), 0))) < %d
 ||| % threshold;
 
+// No CPU limit, and the memory request equals the limit. Memory is sized from
+// each container's 7-day peak working set, with headroom.
+local resources(cpu, memory) = {
+  requests: { cpu: cpu, memory: memory },
+  limits: { memory: memory },
+};
+
 local kp = (import 'kube-prometheus/main.libsonnet') +
            (import 'kube-prometheus/addons/all-namespaces.libsonnet') + {
   values+:: {
@@ -25,6 +32,40 @@ local kp = (import 'kube-prometheus/main.libsonnet') +
     },
     prometheus+: {
       namespaces: [],
+      // Peaks on 3.12: 5.5Gi working set, 2.4Gi RSS.
+      resources: {
+        requests: { memory: '8Gi' },
+        limits: { memory: '8Gi' },
+      },
+    },
+    alertmanager+: {
+      resources: resources('4m', '100Mi'),
+    },
+    // Applies to all three containers: the exporter, its reloader, and its proxy.
+    blackboxExporter+: {
+      resources: resources('10m', '64Mi'),
+    },
+    kubeStateMetrics+: {
+      resources: resources('10m', '192Mi'),
+      kubeRbacProxyMain: { resources: resources('20m', '40Mi') },
+      kubeRbacProxySelf: { resources: resources('10m', '40Mi') },
+    },
+    nodeExporter+: {
+      resources: resources('102m', '64Mi'),
+      kubeRbacProxy: { resources: resources('10m', '64Mi') },
+    },
+    prometheusAdapter+: {
+      resources: resources('102m', '180Mi'),
+    },
+    prometheusOperator+: {
+      resources: resources('100m', '200Mi'),
+      kubeRbacProxy: { resources: resources('10m', '40Mi') },
+      // The config-reloader sidecars of Prometheus and Alertmanager; a CPU
+      // limit of 0 tells the operator to set none.
+      configReloaderResources: {
+        requests: { cpu: '10m', memory: '64Mi' },
+        limits: { cpu: '0', memory: '64Mi' },
+      },
     },
     grafana+:: {
       namespace:: grafanaNamespace,
