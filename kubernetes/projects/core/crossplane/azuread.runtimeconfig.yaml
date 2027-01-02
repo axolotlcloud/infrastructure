@@ -2,6 +2,9 @@ apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
 metadata:
   name: azuread-runtime-config
+  annotations:
+    # When this is removed, prune it after the Provider stops referencing it.
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   deploymentTemplate:
     spec:
