@@ -5,6 +5,6 @@ helmCharts:
 - releaseName: coredns-internal
   namespace: coredns-internal
   name: k8s-gateway
-  repo: oci://codeberg.org/k8s-gateway/charts
+  repo: oci://codefloe.com/k8s-gateway/charts
   version: 4.0.1
   valuesFile: values.yaml
