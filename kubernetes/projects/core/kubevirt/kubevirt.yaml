@@ -10,6 +10,9 @@ spec:
       featureGates:
       - Snapshot
       - ExpandDisks
+      # Needs Kubernetes image volumes, which are off before 1.35; drop this at 1.35.
+      disabledFeatureGates:
+      - ImageVolume
       # Each vCPU requests 100m of host CPU instead of a full core.
       cpuAllocationRatio: 10
     # VMs move to another node when theirs is drained.

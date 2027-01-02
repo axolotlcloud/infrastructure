@@ -103,7 +103,7 @@ for app in "${apps[@]}"; do
   # Kinds absent from the pinned schemas are skipped, as are kinds whose
   # catalog schemas drop nullable or unknown fields the cluster's CRDs allow.
   if ! kubeconform -strict -summary -output text \
-    -skip SealedSecret,CephCluster,CephObjectStore \
+    -skip SealedSecret,CephCluster,CephObjectStore,KubeVirt \
     -schema-location "$kubernetes_schemas/{{.ResourceKind}}{{.KindSuffix}}.json" \
     -schema-location "$crds_catalog/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
     -ignore-missing-schemas \
