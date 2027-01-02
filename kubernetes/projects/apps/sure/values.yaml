@@ -20,6 +20,7 @@ rails:
   env: production
   # Extra environment variables (non-sensitive). Key/values become env vars.
   extraEnv:
+    ACTIVE_STORAGE_SERVICE: generic_s3
     AUTH_LOCAL_ADMIN_OVERRIDE_ENABLED: "false"
     AUTH_LOCAL_LOGIN_ENABLED: "false"
     AUTH_JIT_MODE: create_and_link # or link_only
@@ -38,6 +39,11 @@ rails:
       secretKeyRef:
         name: postgres-app
         key: uri
+  - name: REDIS_URL
+    valueFrom:
+      secretKeyRef:
+        name: sure-redis-secret
+        key: REDIS_URL
   - name: OIDC_CLIENT_SECRET
     valueFrom:
       secretKeyRef:
@@ -448,21 +454,16 @@ migrations:
       echo "Preparing database (db:prepare)" && \
       DISABLE_DATABASE_ENVIRONMENT_CHECK=1 bundle exec rake db:prepare
   initContainer:
-    # Optional additional safety net: when enabled, adds a db-migrate initContainer
-    # to the web Deployment that only runs migrations if there are pending ones.
-    # This can be used together with strategy: job for extra protection on pod restarts.
+    # Runs migrations before the web container starts. Upstream's default checks
+    # `rake db:pending_migrations`, which does not exist in Rails or Sure, so run
+    # `db:migrate` unconditionally (it is a no-op when nothing is pending).
     enabled: true
     command: [ "bash", "-lc" ]
     args: |
       DB_HOST=$(echo "$DATABASE_URL" | sed 's/.*@//; s/:.*//')
       until pg_isready -h "$DB_HOST" -p 5432; do echo "Waiting for DB..."; sleep 5; done
-
-      if bundle exec rake db:pending_migrations | grep -q "pending"; then
-        echo "Running db:migrate" && \
-        DISABLE_DATABASE_ENVIRONMENT_CHECK=1 bundle exec rake db:migrate
-      else
-        echo "No pending migrations"
-      fi
+      echo "Running db:migrate"
+      bundle exec rake db:migrate
     resources:
       requests:
         cpu: 100m

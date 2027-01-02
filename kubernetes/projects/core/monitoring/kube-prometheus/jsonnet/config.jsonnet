@@ -18,6 +18,10 @@ local kp = (import 'kube-prometheus/main.libsonnet') +
       namespace: 'monitoring',
       // Talos labels its control-plane static pods like kubeadm does.
       platform: 'kubeadm',
+      // Newer than the version kube-prometheus pins.
+      versions+: {
+        blackboxExporter: '0.30.0',
+      },
     },
     prometheus+: {
       namespaces: [],
