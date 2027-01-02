@@ -82,24 +82,44 @@ patches:
       path: /spec/snapshotPolicy
       value: volumeGroupSnapshot
 # Pruning these, e.g., on a revert to Rook 1.19, would remove the running CSI drivers.
+# Replace=true clears the fields Rook 1.19 wrote to the CRs, which server-side apply would keep.
 - target:
     group: csi.ceph.io
     kind: OperatorConfig|Driver
-  patch: &csi-keep |-
+  patch: |-
+    - op: add
+      path: /metadata/annotations
+      value:
+        argocd.argoproj.io/sync-options: Prune=false,Replace=true
+- target:
+    kind: ConfigMap
+    name: rook-csi-operator-image-set-configmap
+  patch: |-
     - op: add
       path: /metadata/annotations
       value:
         argocd.argoproj.io/sync-options: Prune=false
-- target:
-    kind: ConfigMap
-    name: rook-csi-operator-image-set-configmap
-  patch: *csi-keep
 - target:
     kind: CustomResourceDefinition
   patch: |-
     - op: add
       path: /metadata/annotations/argocd.argoproj.io~1sync-options
       value: Replace=true
+# Update the Rook operator and what it needs first. Rook 1.19 writes its own CSI images back
+# when its ConfigMap changes, so it has to be gone by then.
+- target:
+    kind: CustomResourceDefinition|ServiceAccount|ClusterRole|ClusterRoleBinding|Role|RoleBinding
+  patch: &operator-wave |-
+    apiVersion: v1
+    kind: any
+    metadata:
+      name: any
+      annotations:
+        argocd.argoproj.io/sync-wave: "-1"
+- target:
+    kind: Deployment
+    name: rook-ceph-operator
+  patch: *operator-wave
 - target:
     kind: Namespace
   patch: |-
