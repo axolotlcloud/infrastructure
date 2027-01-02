@@ -34,30 +34,5 @@ spec:
       requestedAccessTokenVersion: 2
     identifierUris:
     - api://opencloud
-    appRole:
-    - allowedMemberTypes:
-      - User
-      description: OpenCloud Administrator
-      displayName: opencloudAdmin
-      id: 9bfbf937-a41a-4027-808f-18c1519b64fb
-      value: opencloudAdmin
-    - allowedMemberTypes:
-      - User
-      description: OpenCloud Space Administrator
-      displayName: opencloudSpaceAdmin
-      id: f13555b7-54ff-4e8f-9b1e-2337e8fe0f93
-      value: opencloudSpaceAdmin
-    - allowedMemberTypes:
-      - User
-      description: OpenCloud User
-      displayName: opencloudUser
-      id: 24d067bb-cdf9-4124-a342-85d7810517c5
-      value: opencloudUser
-    - allowedMemberTypes:
-      - User
-      description: OpenCloud Guest
-      displayName: opencloudGuest
-      id: 211c8fca-d18a-4d6b-838a-44cda252fc4e
-      value: opencloudGuest
   providerConfigRef:
     name: default
