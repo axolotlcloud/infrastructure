@@ -17,6 +17,15 @@ data:
       replicas: 2
       template:
         spec:
+          # Give the public gateway room for two Coraza Wasm VMs (concurrency: 2).
+          containers:
+          - name: istio-proxy
+            resources:
+              requests:
+                cpu: 100m
+                memory: 1Gi
+              limits:
+                memory: 1Gi
           topologySpreadConstraints:
           - maxSkew: 1
             topologyKey: kubernetes.io/hostname
