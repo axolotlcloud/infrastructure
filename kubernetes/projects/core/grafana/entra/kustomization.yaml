@@ -11,5 +11,4 @@ resources:
 - ./password.yaml
 - ./principal.yaml
 - ./rbac.yaml
-- ./storeconfig.yaml
 - ./viewer.approle.yaml
