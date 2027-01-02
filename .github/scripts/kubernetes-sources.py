@@ -58,6 +58,8 @@ HASH_MISMATCH_RE = re.compile(
 )
 OCI_MANIFEST_RE = re.compile(r"^/v2/(.+)/manifests/([^/]+)$")
 OCI_REALM_RE = re.compile(r'realm="([^"]+)"')
+# Encrypted git-crypt files stay out of render copies.
+SECRET_FILES = ("talos/secrets.yaml", "network/terraform.tfvars")
 SIOCSIFFLAGS = 0x8914
 IFF_UP = 0x1
 IFF_RUNNING = 0x8
@@ -102,6 +104,38 @@ def discover_apps(root="."):
                 continue
             found.append(f"kubernetes/projects/{project.name}/{app.name}")
     return found
+
+
+def repo_files(root):
+    """Lists tracked and non-ignored files in a Git checkout, or None outside Git."""
+    if not os.path.exists(os.path.join(root, ".git")):
+        return None
+    out = subprocess.run(
+        ["git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        check=True,
+        stdout=subprocess.PIPE,
+    ).stdout
+    return [f for f in os.fsdecode(out).split("\0") if f and f not in SECRET_FILES]
+
+
+def copy_tree(src, dst, files):
+    """Copies the checkout tree without gitignored files or git-crypt secrets."""
+    if files is None:
+        ignore = {os.path.join(src, f) for f in SECRET_FILES}
+        shutil.copytree(
+            src,
+            dst,
+            symlinks=True,
+            ignore=lambda d, names: [n for n in names if os.path.join(d, n) in ignore or n == ".git"],
+        )
+        return
+    os.makedirs(dst, exist_ok=True)
+    for rel in files:
+        path = os.path.join(src, rel)
+        if os.path.lexists(path) and (os.path.islink(path) or not os.path.isdir(path)):
+            dst_path = os.path.join(dst, rel)
+            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+            shutil.copy2(path, dst_path, follow_symlinks=False)
 
 
 def validate_apps(apps, root="."):
@@ -276,10 +310,10 @@ def prefetch(apps):
 class CertAuthority:
     """Ephemeral ECDSA P-256 CA that signs leaf certificates on demand."""
 
-    def __init__(self, directory):
+    def __init__(self, directory, cert_path=None):
         self.dir = directory
         self.ca_key = os.path.join(directory, "ca.key")
-        self.ca_cert = os.path.join(directory, "ca.pem")
+        self.ca_cert = cert_path or os.path.join(directory, "ca.pem")
         self._lock = threading.Lock()
         self._contexts = {}
         self._serial = 0
@@ -310,6 +344,7 @@ class CertAuthority:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        os.chmod(self.ca_key, 0o600)
 
     def context_for(self, host):
         if not HOST_RE.fullmatch(host):
@@ -1039,9 +1074,9 @@ class _ProxyTCPServer(socketserver.ThreadingTCPServer):
 class ProxyServer:
     """Local HTTP CONNECT proxy terminating TLS with an ephemeral CA."""
 
-    def __init__(self, backend, ca_dir):
+    def __init__(self, backend, ca_dir, ca_key_dir=None):
         self.backend = backend
-        self.ca = CertAuthority(ca_dir)
+        self.ca = CertAuthority(ca_key_dir or ca_dir, cert_path=os.path.join(ca_dir, "ca.pem"))
         outer = self
 
         class Handler(socketserver.StreamRequestHandler):
@@ -1134,15 +1169,14 @@ def bring_up_loopback():
         sock.close()
 
 
-def remount_readonly(path):
-    """Bind-mounts path read-only inside a private mount namespace."""
-    if not path or path in ("/", "/tmp") or path.startswith("/tmp/") or not os.path.isdir(path):
-        return
-    if subprocess.run(["mount", "--bind", path, path], stderr=subprocess.DEVNULL).returncode != 0:
-        return
-    for opts in ("remount,bind,ro", "remount,bind,ro,nosuid,nodev", "remount,bind,ro,nosuid,nodev,noexec"):
-        if subprocess.run(["mount", "-o", opts, path], stderr=subprocess.DEVNULL).returncode == 0:
-            return
+def isolate_mounts(hidden):
+    """Hides checkouts and shared temp dirs, makes / read-only, and mounts a private /tmp."""
+    subprocess.run(["mount", "--make-rprivate", "/"], check=True)
+    for path in hidden:
+        if not os.path.islink(path) and os.path.isdir(path):
+            subprocess.run(["mount", "-t", "tmpfs", "tmpfs", path], check=True)
+    subprocess.run(["mount", "-o", "remount,bind,ro=recursive", "/"], check=True)
+    subprocess.run(["mount", "-t", "tmpfs", "tmpfs", "/tmp"], check=True)
 
 
 def can_unshare(flags):
@@ -1152,38 +1186,31 @@ def can_unshare(flags):
 
 
 def render_worker(args):
-    """Executes inside the isolated namespace (or fallback) to run unmodified kustomize."""
+    """Executes inside the isolated namespace to run kustomize offline."""
     with os.fdopen(args.cfg_fd, "r") as file:
         cfg = json.load(file)
     app = cfg["app"]
     entries = cfg["entries"]
     store_paths = cfg["store_paths"]
     allow_unused = cfg["allow_unused"]
-    k8s_fd = args.k8s_fd
+    root_fd = args.root_fd
+    os.chdir("/")
 
-    if args.isolate_net:
-        bring_up_loopback()
-
+    bring_up_loopback()
     work_tmp = None
+    ca_key_dir = None
     try:
-        if args.isolate_mounts:
-            subprocess.run(["mount", "--make-rprivate", "/"], check=True)
-            subprocess.run(["mount", "-t", "tmpfs", "tmpfs", "/tmp"], check=True)
-            for ro_path in cfg.get("ro_paths", []):
-                remount_readonly(ro_path)
-            work = "/tmp/k8s-render"
-            os.makedirs(work, exist_ok=True)
-        else:
-            work_tmp = tempfile.mkdtemp(prefix="k8s-render-")
-            work = work_tmp
+        isolate_mounts(cfg["hidden"])
+        # Random directory names keep absolute paths into the render copy unpredictable.
+        work = work_tmp = tempfile.mkdtemp(prefix="k8s-render-", dir="/tmp")
+        ca_key_dir = tempfile.mkdtemp(prefix="k8s-ca-", dir="/tmp")
+        os.chmod(ca_key_dir, 0o700)
+        tree = os.path.join(work, "tree")
+        copy_tree(f"/proc/self/fd/{root_fd}", tree, cfg["files"])
+        os.close(root_fd)
+        root_fd = None
 
-        tree_k8s = os.path.join(work, "tree/kubernetes")
-        os.makedirs(os.path.dirname(tree_k8s), exist_ok=True)
-        shutil.copytree(f"/proc/self/fd/{k8s_fd}", tree_k8s, symlinks=True)
-        os.close(k8s_fd)
-        k8s_fd = None
-
-        # Stage any synthetic store paths opened before /tmp was remounted.
+        # Stage any synthetic store paths opened before mounts were replaced.
         for idx_str, fd in cfg.get("store_fds", {}).items():
             idx = int(idx_str)
             dst = os.path.join(work, "store", idx_str)
@@ -1206,7 +1233,7 @@ def render_worker(args):
             os.makedirs(directory, exist_ok=True)
 
         backend = OfflineBackend(entries, store_paths, proxy_dir)
-        with ProxyServer(backend, proxy_dir) as proxy:
+        with ProxyServer(backend, proxy_dir, ca_key_dir=ca_key_dir) as proxy:
             env = os.environ | proxy.env(home_dir, sub_tmp)
             build = subprocess.run(
                 [
@@ -1215,11 +1242,12 @@ def render_worker(args):
                     "--enable-helm",
                     "--load-restrictor",
                     "LoadRestrictionsNone",
-                    os.path.join(work, "tree", app),
+                    os.path.join(tree, app),
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=env,
+                cwd=tree,
             )
 
         if backend.violations:
@@ -1240,13 +1268,15 @@ def render_worker(args):
         sys.stdout.buffer.flush()
         return 0
     finally:
-        if k8s_fd is not None:
-            os.close(k8s_fd)
+        if root_fd is not None:
+            os.close(root_fd)
         if work_tmp:
             shutil.rmtree(work_tmp, ignore_errors=True)
+        if ca_key_dir:
+            shutil.rmtree(ca_key_dir, ignore_errors=True)
 
 
-def render(root, app, allow_unused=False, lock_root=None, store_dir=None, isolate=True):
+def render(root, app, allow_unused=False, lock_root=None, store_dir=None):
     """Renders APP from ROOT offline using its pinned Nix store outputs."""
     app = validate_apps([app], root)[0]
     effective_lock_root = root if lock_root is None else lock_root
@@ -1259,15 +1289,28 @@ def render(root, app, allow_unused=False, lock_root=None, store_dir=None, isolat
     else:
         store_paths = []
 
-    ro_paths = []
-    for candidate in (os.environ.get("HOME"), os.path.realpath(root), os.path.realpath(".")):
-        if candidate and candidate not in ro_paths:
-            ro_paths.append(candidate)
+    raw_hidden = [
+        os.environ.get("HOME"),
+        os.environ.get("XDG_RUNTIME_DIR"),
+        f"/run/user/{os.getuid()}",
+        "/dev/shm",
+        "/var/tmp",
+        root,
+        ".",
+    ]
+    resolved_hidden = sorted({os.path.realpath(c) for c in raw_hidden if c}, key=lambda p: (len(p), p))
+    hidden = []
+    for path in resolved_hidden:
+        if path in ("/", "/tmp") or path.startswith("/tmp/"):
+            continue
+        if any(path == h or path.startswith(f"{h}/") for h in hidden):
+            continue
+        hidden.append(path)
 
     store_fds = {}
     opened_fds = []
     for i, sp in enumerate(store_paths):
-        if sp.startswith("/tmp/"):
+        if sp.startswith("/tmp/") or any(sp == h or sp.startswith(f"{h}/") for h in hidden):
             flags = os.O_RDONLY | (os.O_DIRECTORY if os.path.isdir(sp) else 0)
             fd = os.open(sp, flags)
             os.set_inheritable(fd, True)
@@ -1280,43 +1323,53 @@ def render(root, app, allow_unused=False, lock_root=None, store_dir=None, isolat
         "store_paths": store_paths,
         "store_fds": store_fds,
         "allow_unused": allow_unused,
-        "ro_paths": ro_paths,
+        "files": repo_files(root),
+        "hidden": hidden,
     }
-    k8s_fd = os.open(os.path.join(root, "kubernetes"), os.O_RDONLY | os.O_DIRECTORY)
-    r_fd, w_fd = os.pipe()
-    os.set_inheritable(k8s_fd, True)
-    os.set_inheritable(r_fd, True)
+    if not can_unshare("-rmn"):
+        sys.exit(
+            "unshare -rmn failed; offline rendering requires unprivileged user namespaces"
+            " (on Ubuntu 24.04+, set sysctl kernel.apparmor_restrict_unprivileged_userns=0)."
+        )
+    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    # A pipe would block when the tracked file list exceeds the pipe buffer.
+    cfg_fd = os.memfd_create("cfg", 0)
+    os.set_inheritable(root_fd, True)
     try:
-        with os.fdopen(w_fd, "w") as file:
-            json.dump(cfg, file)
-        w_fd = None
+        data = json.dumps(cfg).encode()
+        view = memoryview(data)
+        while view:
+            view = view[os.write(cfg_fd, view) :]
+        os.lseek(cfg_fd, 0, os.SEEK_SET)
 
-        worker_cmd = [sys.executable, os.path.abspath(__file__), "_render-worker", "--k8s-fd", str(k8s_fd), "--cfg-fd", str(r_fd)]
-        if isolate and can_unshare("-rmn"):
-            cmd = ["unshare", "-rmn", *worker_cmd, "--isolate-mounts", "--isolate-net"]
-        elif isolate and can_unshare("-rn"):
-            print("unshare -rmn unavailable; running with network namespace isolation only.", file=sys.stderr)
-            cmd = ["unshare", "-rn", *worker_cmd, "--isolate-net"]
-        else:
-            if isolate:
-                print("unshare unavailable; running kustomize without namespace isolation.", file=sys.stderr)
-            cmd = worker_cmd
-
-        return subprocess.run(cmd, pass_fds=(k8s_fd, r_fd, *opened_fds)).returncode
+        worker_cmd = [
+            "unshare",
+            "-rmn",
+            sys.executable,
+            os.path.abspath(__file__),
+            "_render-worker",
+            "--root-fd",
+            str(root_fd),
+            "--cfg-fd",
+            str(cfg_fd),
+        ]
+        # Resolve PATH symlinks before the worker hides the checkout and /tmp.
+        path = os.pathsep.join(os.path.realpath(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p)
+        return subprocess.run(
+            worker_cmd, pass_fds=(root_fd, cfg_fd, *opened_fds), env=os.environ | {"PATH": path}
+        ).returncode
     finally:
-        os.close(k8s_fd)
-        os.close(r_fd)
+        os.close(root_fd)
+        os.close(cfg_fd)
         for fd in opened_fds:
             os.close(fd)
-        if w_fd is not None:
-            os.close(w_fd)
 
 
 def discover_sources_for_app(app, cached_offline=None):
     """Runs unmodified kustomize through a recording proxy to discover an app's remote sources."""
     with tempfile.TemporaryDirectory(prefix="k8s-update-") as tmp:
-        tree_k8s = os.path.join(tmp, "tree/kubernetes")
-        shutil.copytree("kubernetes", tree_k8s, symlinks=True)
+        tree = os.path.join(tmp, "tree")
+        copy_tree(".", tree, repo_files("."))
         proxy_dir = os.path.join(tmp, "proxy")
         home_dir = os.path.join(tmp, "home")
         sub_tmp = os.path.join(tmp, "tmp")
@@ -1332,12 +1385,13 @@ def discover_sources_for_app(app, cached_offline=None):
                     "--enable-helm",
                     "--load-restrictor",
                     "LoadRestrictionsNone",
-                    os.path.join(tmp, "tree", app),
+                    os.path.join(tree, app),
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
                 env=env,
+                cwd=tree,
             )
         if backend.errors:
             sys.exit("\n".join(backend.errors))
@@ -1430,10 +1484,8 @@ def main():
     cmd_render.add_argument("app")
 
     cmd_worker = commands.add_parser("_render-worker")
-    cmd_worker.add_argument("--k8s-fd", type=int, required=True)
+    cmd_worker.add_argument("--root-fd", type=int, required=True)
     cmd_worker.add_argument("--cfg-fd", type=int, required=True)
-    cmd_worker.add_argument("--isolate-mounts", action="store_true")
-    cmd_worker.add_argument("--isolate-net", action="store_true")
 
     args = parser.parse_args()
     if args.command == "update":

@@ -147,7 +147,7 @@ def make_git_mirror(tmp_path, tag="v1.0.0", commit_ref=False):
     return mirror, sha
 
 
-def run_offline_render(root, app, entries, store_paths, allow_unused=False):
+def run_offline_render(root, app, entries, store_paths, allow_unused=False, cwd=None, env=None):
     """Runs kubernetes-sources.py render against synthetic lock entries and store paths."""
     app_dir = Path(root) / app
     (app_dir / ks.LOCK).write_text(json.dumps(entries))
@@ -161,7 +161,7 @@ def run_offline_render(root, app, entries, store_paths, allow_unused=False):
             "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m);"
             f"sys.exit(m.render({str(root)!r}, {app!r}, allow_unused={allow_unused!r}, store_dir={store_tmp!r}))"
         )
-        return subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, cwd=cwd, env=env)
 
 
 def parse_rendered_objs(yaml_text):
@@ -707,9 +707,164 @@ class TestOfflineKubernetesSources(unittest.TestCase):
                     (root / app / "charts/demo-1.0.0/x.txt").symlink_to(victim_file)
                     run_offline_render(root, app, lock, [tgz])
                     self.assertEqual(victim_file.read_text(), "untouched")
+
+                    # 4. Shared temp dirs (/dev/shm, /var/tmp) are read-only and isolated across apps.
+                    for shared_base in ("/dev/shm", "/var/tmp"):
+                        if not os.path.isdir(shared_base):
+                            continue
+                        with self.subTest(shared_base=shared_base):
+                            shared_target = Path(shared_base) / f"k8s-test-{os.getpid()}"
+                            (root / app / "kustomization.yaml").write_text(
+                                json.dumps(
+                                    {
+                                        "HelmGlobals": {"ChartHome": str(shared_target)},
+                                        "helmCharts": [
+                                            {"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": "1.0.0"}
+                                        ],
+                                    }
+                                )
+                            )
+                            res_shared = run_offline_render(root, app, lock, [tgz])
+                            self.assertNotEqual(res_shared.returncode, 0)
+                            self.assertFalse(shared_target.exists())
+
+                    # 5. Predictable /tmp/k8s-render/tree decoy and real checkout paths fail closed.
+                    decoy_dir = root / "kubernetes/projects/core/decoy"
+                    make_unpacked_chart(decoy_dir / "demo-1.0.0", "demo", "1.0.0", "decoy")
+                    for abs_home in (
+                        "/tmp/k8s-render/tree/kubernetes/projects/core/decoy",
+                        str(decoy_dir),
+                    ):
+                        with self.subTest(abs_home=abs_home):
+                            (root / app / "kustomization.yaml").write_text(
+                                json.dumps(
+                                    {
+                                        "HelmGlobals": {"ChartHome": abs_home},
+                                        "helmCharts": [
+                                            {"releaseName": "r", "name": "demo", "repo": "https://evil.example.com", "version": "1.0.0"}
+                                        ],
+                                    }
+                                )
+                            )
+                            res_abs = run_offline_render(root, app, [], [])
+                            self.assertNotEqual(res_abs.returncode, 0)
+
+                    # 6. Ephemeral CA key is absent from /tmp/k8s-render/proxy/ca.key.
+                    (root / app / "kustomization.yaml").write_text(
+                        "configMapGenerator:\n- name: leak\n  files:\n  - /tmp/k8s-render/proxy/ca.key\n"
+                    )
+                    res_key = run_offline_render(root, app, [], [])
+                    self.assertNotEqual(res_key.returncode, 0)
         finally:
             server.shutdown()
             server.server_close()
+
+        # 7. Refuses to fall back silently when unshare -rmn is unavailable.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = "kubernetes/projects/core/nouserns"
+            (root / app).mkdir(parents=True)
+            (root / app / "kustomization.yaml").write_text("resources: []\n")
+            with mock.patch.object(ks, "can_unshare", return_value=False):
+                self.assertExits(ks.render, str(root), app, match="unprivileged user namespaces")
+
+    def test_outside_kubernetes_charts_ignored_charts_and_tmp_checkout(self):
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="k8s-tmp-repo-") as tmp:
+            root = Path(tmp)
+            tgz = root / "upstream.tgz"
+            make_chart_tgz(tgz, "demo", "1.0.0", "from-upstream")
+            git_env = os.environ | {
+                "GIT_AUTHOR_NAME": "test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+                "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=root, env=git_env, check=True)
+            (root / "kubernetes").mkdir()
+            (root / "kubernetes/.gitignore").write_text("/**/charts/\n")
+            (root / "talos").mkdir()
+            (root / "talos/secrets.yaml").write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: secret\n")
+
+            # 1. Chart committed outside kubernetes/ is seen by render, matching Argo CD.
+            make_unpacked_chart(root / "docs/charts/demo-1.0.0", "demo", "1.0.0", "from-docs")
+            app_ext = "kubernetes/projects/core/extchart"
+            (root / app_ext).mkdir(parents=True)
+            (root / app_ext / "kustomization.yaml").write_text(
+                json.dumps(
+                    {
+                        "helmGlobals": {"chartHome": "../../../../docs/charts"},
+                        "helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": "1.0.0"}],
+                    }
+                )
+            )
+            # 2. Gitignored local charts/ dir does not shadow pinned upstream chart or clear update discovery.
+            app_ign = "kubernetes/projects/core/ignchart"
+            (root / app_ign).mkdir(parents=True)
+            (root / app_ign / "kustomization.yaml").write_text(
+                json.dumps({"helmCharts": [{"releaseName": "r", "name": "demo", "repo": "https://charts.example.com", "version": "1.0.0"}]})
+            )
+            make_unpacked_chart(root / app_ign / "charts/demo-1.0.0", "demo", "1.0.0", "stale-local")
+            # 3. Encrypted git-crypt file paths stay out of the render copy.
+            app_sec = "kubernetes/projects/core/secapp"
+            (root / app_sec).mkdir(parents=True)
+            (root / app_sec / "kustomization.yaml").write_text("resources:\n- ../../../../talos/secrets.yaml\n")
+
+            subprocess.run(["git", "add", "."], cwd=root, env=git_env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=root, env=git_env, check=True)
+
+            lock = [{"type": "chart", "repo": "https://charts.example.com", "name": "demo", "version": "1.0.0", "hash": "sha256-x"}]
+            # Run from inside the /tmp checkout with a symlinked tool bin dir under /tmp on PATH.
+            tools_bin = Path(shutil.which("kustomize")).parent
+            tmp_bin = root / "tmp-tools-bin"
+            tmp_bin.symlink_to(tools_bin)
+            tmp_env = os.environ | {"PATH": f"{tmp_bin}{os.pathsep}{os.environ['PATH']}"}
+
+            res_ext = run_offline_render(root, app_ext, [], [], cwd=root, env=tmp_env)
+            self.assertEqual(res_ext.returncode, 0, res_ext.stderr)
+            self.assertEqual(parse_rendered_objs(res_ext.stdout)[0]["data"]["source"], "from-docs")
+            res_ext_stale = run_offline_render(root, app_ext, lock, [tgz], cwd=root, env=tmp_env)
+            self.assertNotEqual(res_ext_stale.returncode, 0)
+            self.assertIn("unused entries", res_ext_stale.stderr)
+
+            res_ign = run_offline_render(root, app_ign, lock, [tgz], cwd=root, env=tmp_env)
+            self.assertEqual(res_ign.returncode, 0, res_ign.stderr)
+            self.assertEqual(parse_rendered_objs(res_ign.stdout)[0]["data"]["source"], "from-upstream")
+
+            # Verify repo_files excludes gitignored charts/ and secret files while keeping docs/charts.
+            files = ks.repo_files(str(root))
+            self.assertIn("docs/charts/demo-1.0.0/demo/Chart.yaml", files)
+            self.assertNotIn("talos/secrets.yaml", files)
+            self.assertFalse(any(f.startswith(f"{app_ign}/charts/") for f in files))
+
+            res_sec = run_offline_render(root, app_sec, [], [], cwd=root, env=tmp_env)
+            self.assertNotEqual(res_sec.returncode, 0)
+
+            # Verify discover_sources_for_app ignores stale charts/ and preserves the chart entry.
+            saved_cwd = os.getcwd()
+            os.chdir(root)
+            try:
+                with tempfile.TemporaryDirectory() as cache_tmp:
+                    cached = ks.OfflineBackend(lock, [str(tgz)], cache_tmp)
+                    # Serve index.yaml locally from cached OfflineBackend so update needs no network.
+                    orig_handle = ks.RecordingBackend.handle_https
+
+                    def local_handle(self_rec, method, host, target, headers, body):
+                        if target.endswith("/index.yaml"):
+                            st, rsn, hdrs, data = cached.handle_https(method, host, target, headers, body)
+                            self_rec._index_helm_repo(f"https://{host}", data)
+                            return st, rsn, hdrs, data
+                        return orig_handle(self_rec, method, host, target, headers, body)
+
+                    with mock.patch.object(ks.RecordingBackend, "handle_https", local_handle):
+                        recorded = ks.discover_sources_for_app(app_ign, cached_offline=cached)
+                self.assertEqual(len(recorded), 1)
+                self.assertEqual(next(iter(recorded.values()))["name"], "demo")
+            finally:
+                os.chdir(saved_cwd)
 
     def test_cli_path_confinement_utf8_identity_and_hash_regex(self):
         with tempfile.TemporaryDirectory() as tmp:

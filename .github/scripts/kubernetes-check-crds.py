@@ -68,7 +68,7 @@ def render(root, app, offline=False, lock_root=None, allow_unused=False):
         cmd.extend([root, app])
     else:
         cmd = ["kustomize", "build", "--enable-helm", "--load-restrictor", "LoadRestrictionsNone", os.path.join(root, app)]
-    build = subprocess.run(cmd, capture_output=True, text=True)
+    build = subprocess.run(cmd, capture_output=True, text=True, cwd=None if offline else root)
     if build.returncode != 0:
         sys.stderr.write(build.stderr)
         return None
@@ -172,7 +172,10 @@ def main():
         sys.exit("Can't prefetch Kubernetes sources.")
     tmp = tempfile.mkdtemp()
     try:
-        archive = subprocess.Popen(["git", "archive", base, "kubernetes"], stdout=subprocess.PIPE)
+        archive = subprocess.Popen(
+            ["git", "archive", base, "--", ".", ":!talos/secrets.yaml", ":!network/terraform.tfvars"],
+            stdout=subprocess.PIPE,
+        )
         with tarfile.open(fileobj=archive.stdout, mode="r|") as tar:
             tar.extractall(tmp, filter="data")
         if archive.wait() != 0:
