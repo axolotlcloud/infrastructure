@@ -4,6 +4,9 @@ metadata:
   name: opencloud
   namespace: opencloud
 spec:
+  # Embedded NATS and the Bleve index on the RWX volume allow only one server pod.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: opencloud
@@ -17,7 +20,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
       - name: opencloud
-        image: opencloudeu/opencloud-rolling:6.1.0
+        image: opencloudeu/opencloud:7.2.7
         command:
         - /bin/sh
         args:
