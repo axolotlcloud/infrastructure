@@ -224,7 +224,13 @@ spec:
   #       kubed.appscode.com/sync: "true"
   # If no mgr annotations are set, prometheus scrape annotations will be set by default.
   #   mgr:
-  labels: #   all:
+  labels:
+    # Rook relabels scraped series with managedBy, which jita's maintenance gates match against status.ceph.fsid.
+    monitoring:
+      rook.io/managedBy: 98a10143-7de9-4cbb-984d-36974683e515
+    exporter:
+      rook.io/managedBy: 98a10143-7de9-4cbb-984d-36974683e515
+  #   all:
 
   #   mon:
   #   osd:
