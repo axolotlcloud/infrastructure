@@ -6,5 +6,18 @@ resources:
 
 patches:
 - target:
+    kind: Deployment
+    name: kubelet-serving-cert-approver
+    namespace: kubelet-serving-cert-approver
+  patch: |-
+    - op: remove
+      path: /spec/template/spec/containers/0/resources/limits/cpu
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/requests/memory
+      value: 64Mi
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/limits/memory
+      value: 64Mi
+- target:
     kind: Namespace
   path: ../../../common/jita/sensitive-namespace.patch.yaml
