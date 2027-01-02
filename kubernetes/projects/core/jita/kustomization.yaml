@@ -10,7 +10,7 @@ resources:
 - https://github.com/axolotlcloud/jita/deploy/providers/talos?ref=v0.6.1
 - https://github.com/axolotlcloud/jita/deploy/providers/talos/maintenance-check?ref=v0.6.1
 - https://github.com/axolotlcloud/jita/deploy/providers/talos/node-maintenance?ref=v0.6.1
-- ./accesscatalog.clusterpolicy.yaml
+- ./accesscatalog.generatingpolicy.yaml
 - ./argocd-refresh.clusterrole.yaml
 - ./argocd-refresh.validatingadmissionpolicy.yaml
 - ./argocd-refresh.rolebinding.yaml
